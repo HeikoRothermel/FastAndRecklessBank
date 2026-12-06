@@ -4,6 +4,27 @@ import "./styles.css";
 export default function App() {
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
+  const [account, setAccount] = useState(null);
+  const [accountError, setAccountError] = useState("");
+  const [isCreatingAccount, setIsCreatingAccount] = useState(false);
+
+  async function createAccount() {
+    setIsCreatingAccount(true);
+    setAccountError("");
+
+    try {
+      const response = await fetch("/api/accounts", { method: "POST" });
+      if (!response.ok) {
+        throw new Error(`Request failed with status ${response.status}`);
+      }
+
+      setAccount(await response.json());
+    } catch {
+      setAccountError("Konto konnte nicht erstellt werden.");
+    } finally {
+      setIsCreatingAccount(false);
+    }
+  }
 
   useEffect(() => {
     const controller = new AbortController();
@@ -52,6 +73,25 @@ export default function App() {
         </p>
       )}
       {!message && !error && <p role="status">Backend wird abgefragt…</p>}
+      <button
+        type="button"
+        onClick={createAccount}
+        disabled={isCreatingAccount}
+      >
+        {isCreatingAccount ? "Konto wird erstellt…" : "Konto erstellen"}
+      </button>
+      {account && (
+        <p role="status">
+          Konto-ID: {account.id}
+          <br />
+          Startguthaben: {account.balance.replace(".", ",")} €
+        </p>
+      )}
+      {accountError && (
+        <p className="error" role="alert">
+          {accountError}
+        </p>
+      )}
     </main>
   );
 }
