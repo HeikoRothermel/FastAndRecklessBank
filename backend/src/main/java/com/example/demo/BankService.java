@@ -17,7 +17,7 @@ import org.springframework.stereotype.Service;
 public class BankService {
 
     private static final Pattern DECIMAL_AMOUNT = Pattern.compile("[0-9]+(?:\\.[0-9]{1,2})?");
-    private static final int TRANSFER_HISTORY_LIMIT = 3;
+    private static final int TRANSFER_HISTORY_LIMIT = 50;
 
     private final ConcurrentHashMap<UUID, AccountState> accounts = new ConcurrentHashMap<>();
     private final ReentrantReadWriteLock accountsLock = new ReentrantReadWriteLock();
