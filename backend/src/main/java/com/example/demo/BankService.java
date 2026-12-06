@@ -2,14 +2,18 @@ package com.example.demo;
 
 import java.math.BigDecimal;
 import java.util.List;
+import java.util.NoSuchElementException;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.locks.ReentrantReadWriteLock;
+import java.util.regex.Pattern;
 import org.springframework.stereotype.Service;
 
 @Service
 public class BankService {
+
+    private static final Pattern DECIMAL_AMOUNT = Pattern.compile("[0-9]+(?:\\.[0-9]{1,2})?");
 
     private final ConcurrentHashMap<UUID, AccountState> accounts = new ConcurrentHashMap<>();
     private final ReentrantReadWriteLock accountsLock = new ReentrantReadWriteLock();
@@ -45,6 +49,31 @@ public class BankService {
         }
         synchronized (account) {
             return Optional.of(account.snapshot());
+        }
+    }
+
+    public Account deposit(UUID id, String amount) {
+        if (amount == null || !DECIMAL_AMOUNT.matcher(amount).matches()) {
+            throw new IllegalArgumentException(
+                    "Expected a decimal amount with up to two fractional digits");
+        }
+        long cents = new BigDecimal(amount).movePointRight(2).longValueExact();
+        if (cents <= 0) {
+            throw new IllegalArgumentException("Amount must be positive");
+        }
+
+        accountsLock.readLock().lock();
+        try {
+            AccountState account = accounts.get(id);
+            if (account == null) {
+                throw new NoSuchElementException("Account not found");
+            }
+            synchronized (account) {
+                account.balanceInCents = Math.addExact(account.balanceInCents, cents);
+                return account.snapshot();
+            }
+        } finally {
+            accountsLock.readLock().unlock();
         }
     }
 

@@ -147,3 +147,64 @@ test("shows an error when the selected account cannot be loaded", async () => {
     "Kontodetails konnten nicht geladen werden.",
   );
 });
+
+test("updates the selected account and list only after the deposit is confirmed", async () => {
+  const account = { id: "first", name: "Urlaub", balance: "5.00" };
+  let confirmDeposit;
+  const depositResponse = new Promise((resolve) => {
+    confirmDeposit = resolve;
+  });
+  const fetchMock = vi
+    .fn()
+    .mockResolvedValueOnce(Response.json([account]))
+    .mockResolvedValueOnce(Response.json(account))
+    .mockReturnValueOnce(depositResponse);
+  vi.stubGlobal("fetch", fetchMock);
+  await render();
+  await act(async () => container.querySelector("li button").click());
+
+  const amountInput = container.querySelector("#deposit-amount");
+  amountInput.value = "10,25";
+  await act(async () => amountInput.form.querySelector("button").click());
+
+  expect(fetchMock).toHaveBeenLastCalledWith("/api/accounts/first/deposits", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ amount: "10.25" }),
+  });
+  expect(container.querySelector("dl").textContent).toContain("5,00 €");
+  expect(amountInput.disabled).toBe(true);
+
+  await act(async () => {
+    confirmDeposit(Response.json({ ...account, balance: "15.25" }));
+  });
+
+  expect(container.querySelector("dl").textContent).toContain("15,25 €");
+  expect(container.querySelector("li").textContent).toContain("15,25 €");
+  expect(amountInput.value).toBe("");
+  expect(amountInput.disabled).toBe(false);
+});
+
+test("shows an error and preserves the displayed balance when a deposit is rejected", async () => {
+  const account = { id: "first", name: "Urlaub", balance: "5.00" };
+  vi.stubGlobal(
+    "fetch",
+    vi
+      .fn()
+      .mockResolvedValueOnce(Response.json([account]))
+      .mockResolvedValueOnce(Response.json(account))
+      .mockResolvedValueOnce(new Response(null, { status: 400 })),
+  );
+  await render();
+  await act(async () => container.querySelector("li button").click());
+
+  const amountInput = container.querySelector("#deposit-amount");
+  amountInput.value = "0,001";
+  await act(async () => amountInput.form.querySelector("button").click());
+
+  expect(container.querySelector('[role="alert"]').textContent).toContain(
+    "centgenau",
+  );
+  expect(container.querySelector("dl").textContent).toContain("5,00 €");
+  expect(amountInput.value).toBe("0,001");
+});
