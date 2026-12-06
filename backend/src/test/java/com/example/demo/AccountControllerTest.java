@@ -1,6 +1,8 @@
 package com.example.demo;
 
+import static org.hamcrest.Matchers.containsInAnyOrder;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -24,6 +26,44 @@ class AccountControllerTest {
 
     private final MockMvc mockMvc =
             MockMvcBuilders.standaloneSetup(new AccountController(new BankService())).build();
+
+    @Test
+    void listsNoAccountsWhenEmpty() throws Exception {
+        mockMvc.perform(get("/api/accounts"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$").isEmpty());
+    }
+
+    @Test
+    void listsEachCreatedAccountWithItsBalance() throws Exception {
+        UUID firstId = createAccount();
+        UUID secondId = createAccount();
+
+        mockMvc.perform(get("/api/accounts"))
+                .andExpect(status().isOk())
+                .andExpect(
+                        jsonPath(
+                                "$[*].id",
+                                containsInAnyOrder(firstId.toString(), secondId.toString())))
+                .andExpect(jsonPath("$[*].balance", containsInAnyOrder("0.00", "0.00")));
+    }
+
+    @Test
+    void returnsDetailsForAnExistingAccount() throws Exception {
+        UUID id = createAccount();
+
+        mockMvc.perform(get("/api/accounts/{id}", id))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.id").value(id.toString()))
+                .andExpect(jsonPath("$.name").value("Konto"))
+                .andExpect(jsonPath("$.balance").value("0.00"));
+    }
+
+    @Test
+    void returnsNotFoundForAnUnknownAccount() throws Exception {
+        mockMvc.perform(get("/api/accounts/{id}", UUID.randomUUID()))
+                .andExpect(status().isNotFound());
+    }
 
     @Test
     void createsAccountWithIdAndOpeningBalance() throws Exception {
