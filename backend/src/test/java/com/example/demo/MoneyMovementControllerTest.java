@@ -33,6 +33,7 @@ class MoneyMovementControllerTest {
             MockMvcBuilders.standaloneSetup(
                             new MoneyMovementController(bankService),
                             new AccountController(bankService))
+                    .setControllerAdvice(new BankingErrorHandler())
                     .build();
     private final UUID accountId = bankService.createAccount("Urlaub").id();
 

@@ -4,7 +4,6 @@ import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.NoSuchElementException;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
@@ -61,7 +60,7 @@ public class BankService {
     }
 
     public Account deposit(UUID id, String amount) {
-        return changeBalance(id, parseAmount(amount), Math::addExact);
+        return changeBalance(id, parseAmount(amount), BankService::addToBalance);
     }
 
     public Account withdraw(UUID id, String amount) {
@@ -74,11 +73,11 @@ public class BankService {
 
     public Transfer transfer(UUID sourceId, UUID destinationId, String amount) {
         if (destinationId == null) {
-            throw new IllegalArgumentException("Destination account is required");
+            throw BankException.missingDestinationAccount();
         }
         int accountOrder = sourceId.compareTo(destinationId);
         if (accountOrder == 0) {
-            throw new IllegalArgumentException("Source and destination accounts must differ");
+            throw BankException.sameTransferAccount();
         }
         long cents = parseAmount(amount);
 
@@ -94,7 +93,7 @@ public class BankService {
                     // Finish the funds and overflow checks before changing either balance or
                     // appending history.
                     long sourceBalance = subtractAvailableBalance(source.balanceInCents, cents);
-                    long destinationBalance = Math.addExact(destination.balanceInCents, cents);
+                    long destinationBalance = addToBalance(destination.balanceInCents, cents);
                     OutgoingTransfer outgoingTransfer =
                             new OutgoingTransfer(
                                     destinationId, formatAmount(cents), Instant.now().toString());
@@ -111,12 +110,16 @@ public class BankService {
 
     private static long parseAmount(String amount) {
         if (amount == null || !DECIMAL_AMOUNT.matcher(amount).matches()) {
-            throw new IllegalArgumentException(
-                    "Expected a decimal amount with up to two fractional digits");
+            throw BankException.invalidAmountFormat();
         }
-        long cents = new BigDecimal(amount).movePointRight(2).longValueExact();
+        long cents;
+        try {
+            cents = new BigDecimal(amount).movePointRight(2).longValueExact();
+        } catch (ArithmeticException error) {
+            throw BankException.amountOutOfRange();
+        }
         if (cents <= 0) {
-            throw new IllegalArgumentException("Amount must be positive");
+            throw BankException.nonPositiveAmount();
         }
         return cents;
     }
@@ -137,28 +140,28 @@ public class BankService {
     private AccountState requireAccount(UUID id) {
         AccountState account = accounts.get(id);
         if (account == null) {
-            throw new NoSuchElementException("Account not found");
+            throw BankException.accountNotFound();
         }
         return account;
     }
 
     private static long subtractAvailableBalance(long balance, long cents) {
         if (cents > balance) {
-            throw new InsufficientFundsException();
+            throw BankException.insufficientFunds();
         }
         return balance - cents;
     }
 
-    private static String formatAmount(long cents) {
-        return BigDecimal.valueOf(cents, 2).toPlainString();
+    private static long addToBalance(long balance, long cents) {
+        try {
+            return Math.addExact(balance, cents);
+        } catch (ArithmeticException error) {
+            throw BankException.amountOutOfRange();
+        }
     }
 
-    /** Signals a debit that exceeds the account's available balance. */
-    static final class InsufficientFundsException extends RuntimeException {
-
-        InsufficientFundsException() {
-            super("Insufficient funds");
-        }
+    private static String formatAmount(long cents) {
+        return BigDecimal.valueOf(cents, 2).toPlainString();
     }
 
     /** Immutable account snapshot with a fixed-scale decimal balance for API consumers. */
