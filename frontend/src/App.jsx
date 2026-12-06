@@ -51,11 +51,17 @@ export default function App() {
     }
   }
 
-  async function moveMoney(event) {
+  async function moveMoney(event, requestedMovement) {
     event.preventDefault();
     const form = event.currentTarget;
-    const movement = event.nativeEvent.submitter?.value || "deposits";
-    const amount = new FormData(form).get("amount").trim().replace(",", ".");
+    const movement =
+      requestedMovement ?? (event.nativeEvent.submitter?.value || "deposits");
+    const formData = new FormData(form);
+    const amount = formData.get("amount").trim().replace(",", ".");
+    const isTransfer = movement === "transfers";
+    const request = isTransfer
+      ? { amount, destinationId: formData.get("destinationId") }
+      : { amount };
     setMovementError("");
     setPendingMovement(movement);
 
@@ -65,7 +71,7 @@ export default function App() {
         {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ amount }),
+          body: JSON.stringify(request),
         },
       );
       if (response.status === 400) {
@@ -74,25 +80,36 @@ export default function App() {
         );
         return;
       }
-      if (response.status === 409 && movement === "withdrawals") {
+      if (response.status === 409) {
         setMovementError(
-          "Das verfügbare Guthaben reicht für diese Auszahlung nicht aus.",
+          isTransfer
+            ? "Das verfügbare Guthaben reicht für diese Überweisung nicht aus."
+            : "Das verfügbare Guthaben reicht für diese Auszahlung nicht aus.",
         );
         return;
       }
       if (response.status === 404) {
-        setMovementError("Das ausgewählte Konto wurde nicht gefunden.");
+        setMovementError(
+          isTransfer
+            ? "Das Quell- oder Zielkonto wurde nicht gefunden."
+            : "Das ausgewählte Konto wurde nicht gefunden.",
+        );
         return;
       }
       if (!response.ok) {
         throw new Error(`Request failed with status ${response.status}`);
       }
 
-      const updatedAccount = await response.json();
+      const result = await response.json();
+      const updatedAccount = isTransfer ? result.source : result;
+      const updatedAccounts = isTransfer
+        ? [result.source, result.destination]
+        : [updatedAccount];
       setSelectedAccount(updatedAccount);
       setAccounts((current) =>
-        current.map((account) =>
-          account.id === updatedAccount.id ? updatedAccount : account,
+        current.map(
+          (account) =>
+            updatedAccounts.find(({ id }) => id === account.id) ?? account,
         ),
       );
       form.reset();
@@ -179,6 +196,10 @@ export default function App() {
     loadDetails();
     return () => controller.abort();
   }, [selection]);
+
+  const transferDestinations = accounts.filter(
+    ({ id }) => id !== selectedAccount?.id,
+  );
 
   return (
     <main className="card">
@@ -283,6 +304,43 @@ export default function App() {
                       : "Auszahlen"}
                   </button>
                 </form>
+                {transferDestinations.length > 0 && (
+                  <form onSubmit={(event) => moveMoney(event, "transfers")}>
+                    <h4>Überweisung</h4>
+                    <label htmlFor="transfer-destination">Zielkonto</label>{" "}
+                    <select
+                      id="transfer-destination"
+                      name="destinationId"
+                      defaultValue=""
+                      required
+                      disabled={pendingMovement !== null}
+                    >
+                      <option value="" disabled>
+                        Konto auswählen
+                      </option>
+                      {transferDestinations.map(({ id, name }) => (
+                        <option key={id} value={id}>
+                          {name} ({id})
+                        </option>
+                      ))}
+                    </select>{" "}
+                    <label htmlFor="transfer-amount">
+                      Überweisungsbetrag (€)
+                    </label>{" "}
+                    <input
+                      id="transfer-amount"
+                      name="amount"
+                      inputMode="decimal"
+                      required
+                      disabled={pendingMovement !== null}
+                    />{" "}
+                    <button type="submit" disabled={pendingMovement !== null}>
+                      {pendingMovement === "transfers"
+                        ? "Überweisung läuft…"
+                        : "Überweisen"}
+                    </button>
+                  </form>
+                )}
                 {movementError && (
                   <p className="error" role="alert">
                     {movementError}
