@@ -8,17 +8,30 @@ export default function App() {
   const [accountError, setAccountError] = useState("");
   const [isCreatingAccount, setIsCreatingAccount] = useState(false);
 
-  async function createAccount() {
+  async function createAccount(event) {
+    event.preventDefault();
+    const form = event.currentTarget;
+    const name = new FormData(form).get("name").trim();
+    if (!name) {
+      setAccountError("Bitte gib einen Kontonamen ein.");
+      return;
+    }
+
     setIsCreatingAccount(true);
     setAccountError("");
 
     try {
-      const response = await fetch("/api/accounts", { method: "POST" });
+      const response = await fetch("/api/accounts", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ name }),
+      });
       if (!response.ok) {
         throw new Error(`Request failed with status ${response.status}`);
       }
 
       setAccount(await response.json());
+      form.reset();
     } catch {
       setAccountError("Konto konnte nicht erstellt werden.");
     } finally {
@@ -73,15 +86,22 @@ export default function App() {
         </p>
       )}
       {!message && !error && <p role="status">Backend wird abgefragt…</p>}
-      <button
-        type="button"
-        onClick={createAccount}
-        disabled={isCreatingAccount}
-      >
-        {isCreatingAccount ? "Konto wird erstellt…" : "Konto erstellen"}
-      </button>
+      <form onSubmit={createAccount}>
+        <label htmlFor="account-name">Kontoname</label>{" "}
+        <input
+          id="account-name"
+          name="name"
+          required
+          disabled={isCreatingAccount}
+        />{" "}
+        <button type="submit" disabled={isCreatingAccount}>
+          {isCreatingAccount ? "Konto wird erstellt…" : "Konto erstellen"}
+        </button>
+      </form>
       {account && (
         <p role="status">
+          Kontoname: {account.name}
+          <br />
           Konto-ID: {account.id}
           <br />
           Startguthaben: {account.balance.replace(".", ",")} €

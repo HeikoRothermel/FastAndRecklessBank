@@ -16,6 +16,7 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.Test;
+import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 
@@ -27,6 +28,26 @@ class AccountControllerTest {
     @Test
     void createsAccountWithIdAndOpeningBalance() throws Exception {
         createAccount();
+    }
+
+    @Test
+    void createsAccountWithSubmittedName() throws Exception {
+        mockMvc.perform(
+                        post("/api/accounts")
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content("{\"name\":\"  Urlaub  \"}"))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.name").value("Urlaub"))
+                .andExpect(jsonPath("$.balance").value("0.00"));
+    }
+
+    @Test
+    void rejectsBlankAccountName() throws Exception {
+        mockMvc.perform(
+                        post("/api/accounts")
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content("{\"name\":\"   \"}"))
+                .andExpect(status().isBadRequest());
     }
 
     @Test
@@ -52,6 +73,7 @@ class AccountControllerTest {
         String response =
                 mockMvc.perform(post("/api/accounts"))
                         .andExpect(status().isCreated())
+                        .andExpect(jsonPath("$.name").value("Konto"))
                         .andExpect(jsonPath("$.balance").value("0.00"))
                         .andReturn()
                         .getResponse()

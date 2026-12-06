@@ -12,13 +12,13 @@ public class BankService {
     private final ConcurrentHashMap<UUID, AccountState> accounts = new ConcurrentHashMap<>();
     private final ReentrantReadWriteLock accountsLock = new ReentrantReadWriteLock();
 
-    public Account createAccount() {
+    public Account createAccount(String name) {
         accountsLock.readLock().lock();
         try {
             AccountState account;
             Account snapshot;
             do {
-                account = new AccountState(UUID.randomUUID(), "Konto");
+                account = new AccountState(UUID.randomUUID(), name);
                 snapshot = account.snapshot();
             } while (accounts.putIfAbsent(snapshot.id(), account) != null);
             return snapshot;
