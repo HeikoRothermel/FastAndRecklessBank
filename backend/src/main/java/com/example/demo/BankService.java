@@ -1,6 +1,8 @@
 package com.example.demo;
 
 import java.math.BigDecimal;
+import java.time.Instant;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.NoSuchElementException;
 import java.util.Optional;
@@ -15,6 +17,7 @@ import org.springframework.stereotype.Service;
 public class BankService {
 
     private static final Pattern DECIMAL_AMOUNT = Pattern.compile("[0-9]+(?:\\.[0-9]{1,2})?");
+    private static final int TRANSFER_HISTORY_LIMIT = 3;
 
     private final ConcurrentHashMap<UUID, AccountState> accounts = new ConcurrentHashMap<>();
     private final ReentrantReadWriteLock accountsLock = new ReentrantReadWriteLock();
@@ -61,6 +64,10 @@ public class BankService {
         return changeBalance(id, parseAmount(amount), BankService::subtractAvailableBalance);
     }
 
+    public List<OutgoingTransfer> listOutgoingTransfers(UUID id) {
+        return requireAccount(id).outgoingTransfers();
+    }
+
     public Transfer transfer(UUID sourceId, UUID destinationId, String amount) {
         if (destinationId == null) {
             throw new IllegalArgumentException("Destination account is required");
@@ -81,6 +88,10 @@ public class BankService {
                 synchronized (second) {
                     long sourceBalance = subtractAvailableBalance(source.balanceInCents, cents);
                     long destinationBalance = Math.addExact(destination.balanceInCents, cents);
+                    OutgoingTransfer outgoingTransfer =
+                            new OutgoingTransfer(
+                                    destinationId, formatAmount(cents), Instant.now().toString());
+                    source.recordOutgoingTransfer(outgoingTransfer);
                     source.balanceInCents = sourceBalance;
                     destination.balanceInCents = destinationBalance;
                     return new Transfer(source.snapshot(), destination.snapshot());
@@ -131,6 +142,10 @@ public class BankService {
         return balance - cents;
     }
 
+    private static String formatAmount(long cents) {
+        return BigDecimal.valueOf(cents, 2).toPlainString();
+    }
+
     static final class InsufficientFundsException extends RuntimeException {
 
         InsufficientFundsException() {
@@ -142,11 +157,16 @@ public class BankService {
 
     public record Transfer(Account source, Account destination) {}
 
+    public record OutgoingTransfer(UUID destinationId, String amount, String bookedAt) {}
+
     private static final class AccountState {
 
         private final UUID id;
         private final String name;
         private long balanceInCents = 0;
+        private OutgoingTransfer[] history;
+        private int historySize;
+        private int nextSlot;
 
         private AccountState(UUID id, String name) {
             this.id = id;
@@ -154,7 +174,29 @@ public class BankService {
         }
 
         private Account snapshot() {
-            return new Account(id, name, BigDecimal.valueOf(balanceInCents, 2).toPlainString());
+            return new Account(id, name, formatAmount(balanceInCents));
+        }
+
+        // The caller holds this account's monitor.
+        private void recordOutgoingTransfer(OutgoingTransfer transfer) {
+            if (history == null) {
+                history = new OutgoingTransfer[TRANSFER_HISTORY_LIMIT];
+            }
+            history[nextSlot] = transfer;
+            nextSlot = (nextSlot + 1) % TRANSFER_HISTORY_LIMIT;
+            historySize = Math.min(historySize + 1, TRANSFER_HISTORY_LIMIT);
+        }
+
+        private synchronized List<OutgoingTransfer> outgoingTransfers() {
+            if (historySize == 0) {
+                return List.of();
+            }
+            List<OutgoingTransfer> result = new ArrayList<>(historySize);
+            for (int offset = 1; offset <= historySize; offset++) {
+                int slot = (nextSlot + TRANSFER_HISTORY_LIMIT - offset) % TRANSFER_HISTORY_LIMIT;
+                result.add(history[slot]);
+            }
+            return List.copyOf(result);
         }
     }
 }
