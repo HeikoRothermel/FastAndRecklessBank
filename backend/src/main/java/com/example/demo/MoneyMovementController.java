@@ -1,11 +1,13 @@
 package com.example.demo;
 
 import com.fasterxml.jackson.databind.JsonNode;
+import java.util.List;
 import java.util.NoSuchElementException;
 import java.util.UUID;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ProblemDetail;
 import org.springframework.web.bind.annotation.ExceptionHandler;
+import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -34,6 +36,11 @@ public class MoneyMovementController {
     public BankService.Transfer transfer(
             @PathVariable UUID id, @RequestBody TransferRequest request) {
         return bankService.transfer(id, request.destinationId(), decimalAmount(request.amount()));
+    }
+
+    @GetMapping("/api/accounts/{id}/transfers")
+    public List<BankService.OutgoingTransfer> listOutgoingTransfers(@PathVariable UUID id) {
+        return bankService.listOutgoingTransfers(id);
     }
 
     @ExceptionHandler(IllegalArgumentException.class)

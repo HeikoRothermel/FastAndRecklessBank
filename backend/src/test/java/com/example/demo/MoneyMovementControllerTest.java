@@ -11,6 +11,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import com.jayway.jsonpath.JsonPath;
 import java.math.BigDecimal;
+import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.Callable;
@@ -188,6 +189,9 @@ class MoneyMovementControllerTest {
         transfer(unknownId, destinationId, "\"30.00\"").andExpect(status().isNotFound());
         assertBalance("100.00");
         assertBalance(destinationId, "0.00");
+        mockMvc.perform(get("/api/accounts/{id}/transfers", accountId))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$").isEmpty());
     }
 
     @Test
@@ -207,11 +211,73 @@ class MoneyMovementControllerTest {
     void destinationOverflowLeavesBothBalancesUnchanged() throws Exception {
         UUID destinationId = bankService.createAccount("Alltag").id();
         deposit(accountId, "\"100.00\"").andExpect(status().isOk());
-        deposit(destinationId, "\"92233720368547758.07\"").andExpect(status().isOk());
+        deposit(destinationId, "\"92233720368547758.06\"").andExpect(status().isOk());
+        transfer(accountId, destinationId, "\"0.01\"").andExpect(status().isOk());
 
         transfer(accountId, destinationId, "\"0.01\"").andExpect(status().isBadRequest());
-        assertBalance("100.00");
+        assertBalance("99.99");
         assertBalance(destinationId, "92233720368547758.07");
+        mockMvc.perform(get("/api/accounts/{id}/transfers", accountId))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.length()").value(1))
+                .andExpect(jsonPath("$[0].amount").value("0.01"));
+    }
+
+    @Test
+    void historyContainsOnlySuccessfulOutgoingTransfers() throws Exception {
+        UUID destinationId = bankService.createAccount("Alltag").id();
+        mockMvc.perform(get("/api/accounts/{id}/transfers", accountId))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$").isEmpty());
+        deposit(accountId, "\"100.00\"").andExpect(status().isOk());
+        withdraw(accountId, "\"1.00\"").andExpect(status().isOk());
+        transfer(accountId, destinationId, "\"30.25\"").andExpect(status().isOk());
+        transfer(destinationId, accountId, "\"10.00\"").andExpect(status().isOk());
+        transfer(accountId, destinationId, "\"100.00\"").andExpect(status().isConflict());
+        transfer(accountId, destinationId, "\"0.001\"").andExpect(status().isBadRequest());
+
+        String response =
+                mockMvc.perform(get("/api/accounts/{id}/transfers", accountId))
+                        .andExpect(status().isOk())
+                        .andExpect(jsonPath("$.length()").value(1))
+                        .andExpect(jsonPath("$[0].destinationId").value(destinationId.toString()))
+                        .andExpect(jsonPath("$[0].amount").value("30.25"))
+                        .andReturn()
+                        .getResponse()
+                        .getContentAsString();
+        Instant.parse(JsonPath.read(response, "$[0].bookedAt"));
+        assertBalance("78.75");
+        assertBalance(destinationId, "20.25");
+    }
+
+    @Test
+    void historyReturnsLatestFiftyTransfersInReverseBookingOrder() throws Exception {
+        UUID destinationId = bankService.createAccount("Alltag").id();
+        deposit(accountId, "\"2000.00\"").andExpect(status().isOk());
+        for (int booking = 1; booking <= 51; booking++) {
+            transfer(accountId, destinationId, "\"" + booking + ".00\"").andExpect(status().isOk());
+        }
+
+        String response =
+                mockMvc.perform(get("/api/accounts/{id}/transfers", accountId))
+                        .andExpect(status().isOk())
+                        .andExpect(jsonPath("$.length()").value(50))
+                        .andReturn()
+                        .getResponse()
+                        .getContentAsString();
+        List<String> amounts = JsonPath.read(response, "$[*].amount");
+        for (int index = 0; index < 50; index++) {
+            assertEquals((51 - index) + ".00", amounts.get(index));
+        }
+        mockMvc.perform(get("/api/accounts/{id}/transfers", destinationId))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$").isEmpty());
+    }
+
+    @Test
+    void historyForUnknownAccountReturnsNotFound() throws Exception {
+        mockMvc.perform(get("/api/accounts/{id}/transfers", UUID.randomUUID()))
+                .andExpect(status().isNotFound());
     }
 
     @Test
