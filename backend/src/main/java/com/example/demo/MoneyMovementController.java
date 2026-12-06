@@ -13,6 +13,7 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RestController;
 
+/** Exposes bookings and outgoing history and maps known booking failures to HTTP responses. */
 @RestController
 public class MoneyMovementController {
 
@@ -64,6 +65,7 @@ public class MoneyMovementController {
         return ProblemDetail.forStatusAndDetail(HttpStatus.CONFLICT, error.getMessage());
     }
 
+    // Requiring a JSON string avoids coercing a JSON number into a monetary amount.
     private static String decimalAmount(JsonNode amount) {
         if (amount == null || !amount.isTextual()) {
             throw new IllegalArgumentException("Amount must be a decimal string");

@@ -11,6 +11,7 @@ import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.server.ResponseStatusException;
 
+/** Exposes account creation and balance queries over HTTP. */
 @RestController
 public class AccountController {
 
@@ -24,6 +25,7 @@ public class AccountController {
     @ResponseStatus(HttpStatus.CREATED)
     public BankService.Account createAccount(
             @RequestBody(required = false) CreateAccountRequest request) {
+        // Preserve the default name for clients that omit the request body entirely.
         String name = request == null ? "Konto" : request.name();
         if (name == null || name.isBlank()) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Account name is required");

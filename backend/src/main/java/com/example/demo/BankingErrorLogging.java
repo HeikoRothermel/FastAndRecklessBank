@@ -13,6 +13,7 @@ import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.servlet.HandlerMapping;
 import org.springframework.web.servlet.mvc.method.annotation.ResponseEntityExceptionHandler;
 
+/** Correlates unexpected banking API failures with a sanitized server log. */
 @RestControllerAdvice(assignableTypes = {AccountController.class, MoneyMovementController.class})
 public class BankingErrorLogging extends ResponseEntityExceptionHandler {
 
@@ -22,6 +23,8 @@ public class BankingErrorLogging extends ResponseEntityExceptionHandler {
     public ResponseEntity<ProblemDetail> unexpectedFailure(
             Exception error, HttpServletRequest request) {
         String requestId = UUID.randomUUID().toString();
+        // Use the route template and code location to diagnose errors
+        // without logging account IDs or exception messages.
         Object route = request.getAttribute(HandlerMapping.BEST_MATCHING_PATTERN_ATTRIBUTE);
         String location =
                 Arrays.stream(error.getStackTrace())

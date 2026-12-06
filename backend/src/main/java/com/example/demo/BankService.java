@@ -13,6 +13,7 @@ import java.util.function.LongBinaryOperator;
 import java.util.regex.Pattern;
 import org.springframework.stereotype.Service;
 
+/** Owns the in-memory accounts and books balance changes in whole cents. */
 @Service
 public class BankService {
 
@@ -20,6 +21,9 @@ public class BankService {
     private static final int TRANSFER_HISTORY_LIMIT = 50;
 
     private final ConcurrentHashMap<UUID, AccountState> accounts = new ConcurrentHashMap<>();
+
+    // Bookings and account creation share the read lock.
+    // A listing takes the write lock for a consistent snapshot across accounts.
     private final ReentrantReadWriteLock accountsLock = new ReentrantReadWriteLock();
 
     public Account createAccount(String name) {
@@ -82,10 +86,13 @@ public class BankService {
         try {
             AccountState source = requireAccount(sourceId);
             AccountState destination = requireAccount(destinationId);
+            // Opposite transfers must acquire the account monitors in the same UUID order.
             AccountState first = accountOrder < 0 ? source : destination;
             AccountState second = accountOrder < 0 ? destination : source;
             synchronized (first) {
                 synchronized (second) {
+                    // Finish the funds and overflow checks before changing either balance or
+                    // appending history.
                     long sourceBalance = subtractAvailableBalance(source.balanceInCents, cents);
                     long destinationBalance = Math.addExact(destination.balanceInCents, cents);
                     OutgoingTransfer outgoingTransfer =
@@ -146,6 +153,7 @@ public class BankService {
         return BigDecimal.valueOf(cents, 2).toPlainString();
     }
 
+    /** Signals a debit that exceeds the account's available balance. */
     static final class InsufficientFundsException extends RuntimeException {
 
         InsufficientFundsException() {
@@ -153,12 +161,19 @@ public class BankService {
         }
     }
 
+    /** Immutable account snapshot with a fixed-scale decimal balance for API consumers. */
     public record Account(UUID id, String name, String balance) {}
 
+    /** Both account snapshots from the same completed transfer. */
     public record Transfer(Account source, Account destination) {}
 
+    /** A retained source-account booking with its timestamp in ISO-8601 UTC. */
     public record OutgoingTransfer(UUID destinationId, String amount, String bookedAt) {}
 
+    /**
+     * Mutable account state. Use its monitor for bookings and individual reads. The listing lock
+     * also permits a balance snapshot.
+     */
     private static final class AccountState {
 
         private final UUID id;
@@ -166,6 +181,7 @@ public class BankService {
         private long balanceInCents = 0;
         private OutgoingTransfer[] history;
         private int historySize;
+        // This is the next slot to write and the oldest slot once the buffer is full.
         private int nextSlot;
 
         private AccountState(UUID id, String name) {
