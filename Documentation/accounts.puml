@@ -1,0 +1,35 @@
+@startuml
+title Account overview and creation
+
+actor User
+participant "React" as UI
+participant AccountController as Accounts
+participant BankService as Bank
+
+User -> UI : Open or refresh the account overview
+UI -> Accounts : GET /api/accounts
+Accounts -> Bank : listAccounts()
+Bank -> Bank : Copy account snapshots under the write lock
+Bank --> Accounts : Account snapshots
+Accounts --> UI : 200 OK with account list
+UI --> User : Show balances or the empty state
+
+User -> UI : Enter a name and submit
+UI -> Accounts : POST /api/accounts with name
+alt Name rejected
+    Accounts --> UI : 400 Bad Request
+    UI --> User : Show the error and keep the name
+else Name accepted
+    Accounts -> Bank : createAccount(name)
+    Bank -> Bank : Insert a new UUID with a zero balance under the read lock
+    Bank --> Accounts : New account snapshot
+    Accounts --> UI : 201 Created with the account
+    UI --> User : Add and select the account
+end
+
+note over UI,Accounts
+The overview uses snapshots returned by the account list and booking responses.
+API clients can also request one snapshot via GET /api/accounts/{id}.
+An unknown account ID returns 404 Not Found.
+end note
+@enduml

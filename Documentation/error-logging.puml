@@ -1,0 +1,38 @@
+@startuml
+title API error reporting and browser diagnostics
+
+actor User
+participant "React API client" as UI
+participant "Banking controller" as API
+participant BankingErrorLogging as Handler
+participant "Browser console" as Browser
+participant "Spring Boot log" as Server
+
+User -> UI : Submit a banking request
+UI -> API : Send HTTP request
+
+alt Expected HTTP rejection
+    API --> UI : 4xx response
+    UI --> User : Show the error and retain the input
+else Unexpected exception in the banking API
+    API -> Handler : Handle unexpected exception
+    Handler -> Handler : Generate request ID
+    Handler -> Server : ERROR with request ID and route template
+    Handler --> UI : 500 with generic message and request ID
+    UI -> Browser : [Bank API] ERROR with status and request ID
+    UI --> User : Show the message and request ID
+else Successful HTTP response
+    API --> UI : 2xx response
+    UI --> User : Show the confirmed result
+end
+
+opt Browser debug mode enabled and HTTP response received
+    UI -> Browser : [Bank API] DEBUG with method, route template,\nstatus, and time to receive response headers
+end
+
+note over UI,Browser
+Network failures produce a warning.
+A proxy 5xx produces an error without a request ID.
+Application logs omit account identifiers and booking data.
+end note
+@enduml
