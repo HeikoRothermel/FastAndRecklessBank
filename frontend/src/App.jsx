@@ -7,6 +7,12 @@ export default function App() {
   const [account, setAccount] = useState(null);
   const [accountError, setAccountError] = useState("");
   const [isCreatingAccount, setIsCreatingAccount] = useState(false);
+  const [accounts, setAccounts] = useState([]);
+  const [isLoadingAccounts, setIsLoadingAccounts] = useState(true);
+  const [listError, setListError] = useState("");
+  const [selection, setSelection] = useState(null);
+  const [selectedAccount, setSelectedAccount] = useState(null);
+  const [detailError, setDetailError] = useState("");
 
   async function createAccount(event) {
     event.preventDefault();
@@ -30,7 +36,13 @@ export default function App() {
         throw new Error(`Request failed with status ${response.status}`);
       }
 
-      setAccount(await response.json());
+      const createdAccount = await response.json();
+      setAccount(createdAccount);
+      setAccounts((current) =>
+        current.some(({ id }) => id === createdAccount.id)
+          ? current
+          : [...current, createdAccount],
+      );
       form.reset();
     } catch {
       setAccountError("Konto konnte nicht erstellt werden.");
@@ -67,6 +79,78 @@ export default function App() {
     loadGreeting();
     return () => controller.abort();
   }, []);
+
+  useEffect(() => {
+    const controller = new AbortController();
+
+    async function loadAccounts() {
+      try {
+        const response = await fetch("/api/accounts", {
+          signal: controller.signal,
+        });
+        if (!response.ok) {
+          throw new Error(`Request failed with status ${response.status}`);
+        }
+
+        const loadedAccounts = await response.json();
+        if (!controller.signal.aborted) {
+          const loadedIds = new Set(loadedAccounts.map(({ id }) => id));
+          // Keep accounts created while the initial request was in flight.
+          setAccounts((current) => [
+            ...loadedAccounts,
+            ...current.filter(({ id }) => !loadedIds.has(id)),
+          ]);
+        }
+      } catch {
+        if (!controller.signal.aborted) {
+          setListError("Konten konnten nicht geladen werden.");
+        }
+      } finally {
+        if (!controller.signal.aborted) {
+          setIsLoadingAccounts(false);
+        }
+      }
+    }
+
+    loadAccounts();
+    return () => controller.abort();
+  }, []);
+
+  useEffect(() => {
+    if (!selection) {
+      return;
+    }
+
+    const controller = new AbortController();
+
+    async function loadDetails() {
+      try {
+        const response = await fetch(`/api/accounts/${selection.id}`, {
+          signal: controller.signal,
+        });
+        if (!response.ok) {
+          throw new Error(`Request failed with status ${response.status}`);
+        }
+
+        const details = await response.json();
+        if (!controller.signal.aborted) {
+          setSelectedAccount(details);
+          setAccounts((current) =>
+            current.map((account) =>
+              account.id === details.id ? details : account,
+            ),
+          );
+        }
+      } catch {
+        if (!controller.signal.aborted) {
+          setDetailError("Kontodetails konnten nicht geladen werden.");
+        }
+      }
+    }
+
+    loadDetails();
+    return () => controller.abort();
+  }, [selection]);
 
   return (
     <main className="card">
@@ -112,6 +196,53 @@ export default function App() {
           {accountError}
         </p>
       )}
+      <section aria-labelledby="accounts-heading">
+        <h2 id="accounts-heading">Konten</h2>
+        {isLoadingAccounts && <p role="status">Konten werden geladen…</p>}
+        {listError && <p role="alert">{listError}</p>}
+        {!isLoadingAccounts && !listError && accounts.length === 0 && (
+          <p>Es sind keine Konten vorhanden.</p>
+        )}
+        {accounts.length > 0 && (
+          <ul>
+            {accounts.map(({ id, name, balance }) => (
+              <li key={id}>
+                <button
+                  type="button"
+                  aria-pressed={id === selection?.id}
+                  onClick={() => {
+                    setSelectedAccount(null);
+                    setDetailError("");
+                    setSelection({ id });
+                  }}
+                >
+                  {name} ({id})
+                </button>{" "}
+                {balance.replace(".", ",")} €
+              </li>
+            ))}
+          </ul>
+        )}
+        {selection && (
+          <section aria-labelledby="details-heading">
+            <h3 id="details-heading">Kontodetails</h3>
+            {detailError && <p role="alert">{detailError}</p>}
+            {!selectedAccount && !detailError && (
+              <p role="status">Kontodetails werden geladen…</p>
+            )}
+            {selectedAccount && (
+              <dl>
+                <dt>Kontoname</dt>
+                <dd>{selectedAccount.name}</dd>
+                <dt>Konto-ID</dt>
+                <dd>{selectedAccount.id}</dd>
+                <dt>Aktueller Saldo</dt>
+                <dd>{selectedAccount.balance.replace(".", ",")} €</dd>
+              </dl>
+            )}
+          </section>
+        )}
+      </section>
     </main>
   );
 }
