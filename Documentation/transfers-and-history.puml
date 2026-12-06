@@ -5,14 +5,16 @@ actor User
 participant "React" as UI
 participant MoneyMovementController as Bookings
 participant BankService as Bank
+participant BankingErrorHandler as Errors
 
 User -> UI : Choose source, destination, and amount
 UI -> Bookings : POST /api/accounts/{sourceId}/transfers\nSend destinationId and amount
 Bookings -> Bank : transfer(sourceId, destinationId, amount)
 
 alt Invalid input or unknown account
-    Bank --> Bookings : Reject before changing account data
-    Bookings --> UI : 400 Bad Request or 404 Not Found
+    Bank --> Bookings : Throw BankException (INVALID_INPUT or ACCOUNT_NOT_FOUND)
+    Bookings -> Errors : Propagate BankException
+    Errors --> UI : 400 Bad Request or 404 Not Found
     UI --> User : Show the error and retain the input
 else Accounts and amount validated
     group Shared read lock and both account monitors in ascending UUID order
@@ -25,8 +27,9 @@ else Accounts and amount validated
         end
     end
     alt Transfer rejected
-        Bank --> Bookings : Insufficient funds or overflow
-        Bookings --> UI : 409 Conflict or 400 Bad Request
+        Bank --> Bookings : Throw BankException (CONFLICT or INVALID_INPUT)
+        Bookings -> Errors : Propagate BankException
+        Errors --> UI : 409 Conflict or 400 Bad Request
         UI --> User : Show the error and retain the input
     else Transfer confirmed
         Bank --> Bookings : Updated source and destination snapshots
@@ -38,10 +41,17 @@ end
 opt Account selected or history refreshed
     UI -> Bookings : GET /api/accounts/{id}/transfers
     Bookings -> Bank : listOutgoingTransfers(id)
-    Bank -> Bank : Copy the source ring buffer under the account monitor
-    Bank --> Bookings : Up to 50 outgoing records, newest first
-    Bookings --> UI : 200 OK with history
-    UI --> User : Show destination, amount, and booking time
+    alt Unknown account
+        Bank --> Bookings : Throw BankException (ACCOUNT_NOT_FOUND)
+        Bookings -> Errors : Propagate BankException
+        Errors --> UI : 404 Not Found
+        UI --> User : Show the history error
+    else Account found
+        Bank -> Bank : Copy the source ring buffer under the account monitor
+        Bank --> Bookings : Up to 50 outgoing records, newest first
+        Bookings --> UI : 200 OK with history
+        UI --> User : Show destination, amount, and booking time
+    end
 end
 
 note over Bank

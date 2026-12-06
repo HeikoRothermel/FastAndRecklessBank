@@ -4,15 +4,16 @@ title API error reporting and browser diagnostics
 actor User
 participant "React API client" as UI
 participant "Banking controller" as API
-participant BankingErrorLogging as Handler
+participant BankingErrorHandler as Handler
 participant "Browser console" as Browser
 participant "Spring Boot log" as Server
 
 User -> UI : Submit a banking request
 UI -> API : Send HTTP request
 
-alt Expected HTTP rejection
-    API --> UI : 4xx response
+alt Expected banking rejection
+    API -> Handler : Handle BankException
+    Handler --> UI : 4xx response based on the exception kind
     UI --> User : Show the error and retain the input
 else Unexpected exception in the banking API
     API -> Handler : Handle unexpected exception

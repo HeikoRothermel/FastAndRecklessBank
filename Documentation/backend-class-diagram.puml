@@ -6,7 +6,8 @@ skinparam classAttributeIconSize 0
 
 class AccountController <<REST controller>>
 class MoneyMovementController <<REST controller>>
-class BankingErrorLogging <<controller advice>>
+class BankingErrorHandler <<controller advice>>
+class BankException <<domain exception>>
 
 class BankService <<service>> {
     +createAccount(name): Account
@@ -39,14 +40,16 @@ class "BankService.OutgoingTransfer" as OutgoingTransfer <<record>> {
     bookedAt: String
 }
 
-BankingErrorLogging ..> AccountController : handles unexpected errors
-BankingErrorLogging ..> MoneyMovementController : handles unexpected errors
+BankingErrorHandler ..> AccountController : handles errors
+BankingErrorHandler ..> MoneyMovementController : handles errors
+BankingErrorHandler ..> BankException : maps kind to HTTP status
 AccountController --> BankService : creates and reads accounts
 MoneyMovementController --> BankService : books movements and reads history
 BankService "1" *-- "0..*" AccountState : stores by UUID
 AccountState "1" *-- "0..50" OutgoingTransfer : retains in a ring buffer
 AccountState ..> Account : creates immutable snapshot
 BankService ..> Transfer : returns after a booking
+BankService ..> BankException : signals expected failures
 Transfer --> "1" Account : source
 Transfer --> "1" Account : destination
 @enduml

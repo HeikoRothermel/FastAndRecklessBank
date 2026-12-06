@@ -5,31 +5,40 @@ actor User
 participant "React" as UI
 participant MoneyMovementController as Bookings
 participant BankService as Bank
+participant BankingErrorHandler as Errors
 
 User -> UI : Select an account and enter an amount
-UI -> Bookings : POST /api/accounts/{id}/deposits or /withdrawals\nSend amount as a decimal string
-Bookings -> Bank : deposit(id, amount) or withdraw(id, amount)
+UI -> Bookings : POST /api/accounts/{id}/deposits or /api/accounts/{id}/withdrawals\nSend amount as a decimal string
 
-alt Invalid amount or unknown account
-    Bank --> Bookings : Reject the booking
-    Bookings --> UI : 400 Bad Request or 404 Not Found
+alt Amount is missing or is not a JSON string
+    Bookings -> Errors : BankException (INVALID_INPUT)
+    Errors --> UI : 400 Bad Request with problem detail
     UI --> User : Show the error and retain the input
-else Account and amount validated
-    group Shared read lock and account monitor
-        alt Deposit
-            Bank -> Bank : Add cents with an overflow check
-        else Withdrawal
-            Bank -> Bank : Check available funds and subtract cents
-        end
-    end
-    alt Overflow or insufficient funds
-        Bank --> Bookings : Reject the booking with balance unchanged
-        Bookings --> UI : 400 Bad Request or 409 Conflict
+else Amount is a JSON string
+    Bookings -> Bank : deposit(id, amount) or withdraw(id, amount)
+    alt Invalid amount or unknown account
+        Bank --> Bookings : Throw BankException (INVALID_INPUT or ACCOUNT_NOT_FOUND)
+        Bookings -> Errors : Propagate BankException
+        Errors --> UI : 400 Bad Request or 404 Not Found
         UI --> User : Show the error and retain the input
-    else Booking succeeds
-        Bank --> Bookings : Updated account snapshot
-        Bookings --> UI : 200 OK with updated balance
-        UI --> User : Show the confirmed balance
+    else Account and amount validated
+        group Shared read lock and account monitor
+            alt Deposit
+                Bank -> Bank : Add cents with an overflow check
+            else Withdrawal
+                Bank -> Bank : Check available funds and subtract cents
+            end
+        end
+        alt Overflow or insufficient funds
+            Bank --> Bookings : Throw BankException (INVALID_INPUT or CONFLICT)
+            Bookings -> Errors : Propagate BankException
+            Errors --> UI : 400 Bad Request or 409 Conflict
+            UI --> User : Show the error and retain the input
+        else Booking succeeds
+            Bank --> Bookings : Updated account snapshot
+            Bookings --> UI : 200 OK with updated balance
+            UI --> User : Show the confirmed balance
+        end
     end
 end
 @enduml

@@ -5,6 +5,7 @@ actor User
 participant "React" as UI
 participant AccountController as Accounts
 participant BankService as Bank
+participant BankingErrorHandler as Errors
 
 User -> UI : Open or refresh the account overview
 UI -> Accounts : GET /api/accounts
@@ -17,7 +18,8 @@ UI --> User : Show balances or the empty state
 User -> UI : Enter a name and submit
 UI -> Accounts : POST /api/accounts with name
 alt Name rejected
-    Accounts --> UI : 400 Bad Request
+    Accounts -> Errors : BankException (INVALID_INPUT)
+    Errors --> UI : 400 Bad Request with problem detail
     UI --> User : Show the error and keep the name
 else Name accepted
     Accounts -> Bank : createAccount(name)
@@ -31,5 +33,6 @@ note over UI,Accounts
 The overview uses snapshots returned by the account list and booking responses.
 API clients can also request one snapshot via GET /api/accounts/{id}.
 An unknown account ID returns 404 Not Found.
+BankingErrorHandler maps the ACCOUNT_NOT_FOUND exception.
 end note
 @enduml
