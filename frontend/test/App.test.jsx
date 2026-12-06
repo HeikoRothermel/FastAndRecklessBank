@@ -8,6 +8,14 @@ import App from "../src/App.jsx";
 let container;
 let root;
 
+const savings = { id: "ef8c888f-example", name: "Urlaub", balance: "100.00" };
+const daily = { id: "c35babf3-example", name: "Alltag", balance: "0.00" };
+const outgoing = {
+  destinationId: daily.id,
+  amount: "30.25",
+  bookedAt: "2026-12-06T15:51:00Z",
+};
+
 beforeEach(() => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   container = document.createElement("div");
@@ -25,360 +33,289 @@ async function render() {
   await act(async () => root.render(<App />));
 }
 
-test.each([
-  ["network failure", vi.fn().mockRejectedValue(new Error("offline"))],
-  [
-    "server error",
-    vi.fn().mockResolvedValue(new Response(null, { status: 503 })),
-  ],
-])("shows an account list error for a %s", async (_caseName, fetchMock) => {
-  vi.stubGlobal("fetch", fetchMock);
+async function click(selector) {
+  await act(async () => container.querySelector(selector).click());
+}
 
+async function change(selector, value) {
+  const element = container.querySelector(selector);
+  const prototype = Object.getPrototypeOf(element);
+  Object.getOwnPropertyDescriptor(prototype, "value").set.call(element, value);
+  await act(async () => {
+    element.dispatchEvent(new Event("input", { bubbles: true }));
+    if (element instanceof HTMLSelectElement) {
+      element.dispatchEvent(new Event("change", { bubbles: true }));
+    }
+  });
+}
+
+function installApi(initialAccounts = []) {
+  const accounts = initialAccounts.map((account) => ({ ...account }));
+  const history = new Map();
+  const fetchMock = vi.fn(async (url, options) => {
+    const method = options?.method ?? "GET";
+    if (url === "/api/accounts" && method === "GET")
+      return Response.json(accounts);
+    if (url === "/api/accounts" && method === "POST") {
+      const account = {
+        ...[savings, daily][accounts.length],
+        name: JSON.parse(options.body).name,
+        balance: "0.00",
+      };
+      accounts.push(account);
+      return Response.json(account, { status: 201 });
+    }
+    const match = url.match(
+      /^\/api\/accounts\/([^/]+)\/(deposits|withdrawals|transfers)$/,
+    );
+    if (!match) throw new Error(`Unexpected request for ${url}`);
+    const [, id, movement] = match;
+    const source = accounts.find((account) => account.id === id);
+    if (method === "GET") return Response.json(history.get(id) ?? []);
+    const { amount, destinationId } = JSON.parse(options.body);
+    const cents = (value) => Math.round(Number(value) * 100);
+    const nextBalance = (difference) =>
+      ((cents(source.balance) + difference) / 100).toFixed(2);
+    if (movement === "deposits") {
+      source.balance = nextBalance(cents(amount));
+      return Response.json(source);
+    }
+    if (cents(amount) > cents(source.balance)) {
+      return Response.json(
+        {
+          status: 409,
+          code: "INSUFFICIENT_FUNDS",
+          message: "Insufficient funds.",
+        },
+        { status: 409 },
+      );
+    }
+    source.balance = nextBalance(-cents(amount));
+    if (movement === "withdrawals") return Response.json(source);
+    const destination = accounts.find(
+      (account) => account.id === destinationId,
+    );
+    destination.balance = (
+      (cents(destination.balance) + cents(amount)) /
+      100
+    ).toFixed(2);
+    history.set(id, [
+      { ...outgoing, amount, destinationId },
+      ...(history.get(id) ?? []),
+    ]);
+    return Response.json({ source, destination });
+  });
+  vi.stubGlobal("fetch", fetchMock);
+  return fetchMock;
+}
+
+async function addAccount(name) {
+  await click(".hero .primary");
+  await change("#account-name", name);
+  await click("form:has(#account-name) button[type=submit]");
+}
+
+async function navigate(page) {
+  await click(
+    `.primary-nav button:${page === "accounts" ? "first-child" : "last-child"}`,
+  );
+}
+
+test("shows loading and empty states, then provides a path to create an account from bookings", async () => {
+  let loadAccounts;
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(
+      () =>
+        new Promise((resolve) => {
+          loadAccounts = resolve;
+        }),
+    ),
+  );
+  await render();
+  expect(container.textContent).toContain("Konten werden geladen…");
+  await act(async () => loadAccounts(Response.json([])));
+  expect(container.textContent).toContain("Noch keine Konten.");
+
+  await navigate("booking");
+  expect(container.querySelector("h1").textContent).toBe("Geld bewegen");
+  expect(container.querySelector("button[type=submit]").disabled).toBe(true);
+  await click(".form-stack .text-button");
+  expect(container.querySelector("h1").textContent).toBe("Kontoübersicht");
+});
+
+test("creates two accounts, deposits, transfers, and shows the updated balances and outgoing record", async () => {
+  const fetchMock = installApi();
   await render();
 
-  expect(container.querySelector('[role="alert"]').textContent).toContain(
-    "Konten konnten nicht geladen werden.",
+  await addAccount("Urlaub");
+  await addAccount("Alltag");
+  expect(container.querySelectorAll(".account-mark")).toHaveLength(2);
+
+  await navigate("booking");
+  await change("#booking-account", savings.id);
+  await change("#booking-amount", "100,00");
+  await click("button[type=submit]");
+  expect(container.querySelector(".success").textContent).toContain(
+    "Urlaub: 100,00",
+  );
+
+  await click('input[value="transfers"]');
+  await change("#transfer-destination", daily.id);
+  await change("#booking-amount", "30,25");
+  await click("button[type=submit]");
+  expect(fetchMock).toHaveBeenCalledWith(
+    `/api/accounts/${savings.id}/transfers`,
+    expect.objectContaining({
+      method: "POST",
+      body: JSON.stringify({ amount: "30.25", destinationId: daily.id }),
+    }),
+  );
+  expect(container.querySelector(".success").textContent).toContain(
+    "Urlaub: 69,75",
+  );
+  expect(container.querySelector(".success").textContent).toContain(
+    "Alltag: 30,25",
+  );
+
+  await navigate("accounts");
+  const balances = [
+    ...container.querySelectorAll(
+      '[aria-labelledby="accounts-heading"] .money',
+    ),
+  ].map((element) => element.textContent);
+  expect(balances).toEqual(["69,75 €", "30,25 €"]);
+  expect(container.querySelector("ol li").textContent).toContain("An Alltag");
+  expect(container.querySelector("ol li").textContent).toContain("30,25");
+  expect(container.querySelector("time").dateTime).toBe(outgoing.bookedAt);
+  expect(
+    fetchMock.mock.calls.filter(
+      ([url, options]) => url === "/api/accounts" && !options?.method,
+    ),
+  ).toHaveLength(1);
+});
+
+test("preserves amount and destination for a rejected transfer and displays the backend message", async () => {
+  installApi([savings, daily]);
+  await render();
+  await navigate("booking");
+  await click('input[value="transfers"]');
+  await change("#transfer-destination", daily.id);
+  await change("#booking-amount", "110,00");
+  await click("button[type=submit]");
+
+  expect(container.querySelector('[role="alert"]').textContent).toBe(
+    "Insufficient funds.",
+  );
+  expect(container.querySelector("#booking-amount").value).toBe("110,00");
+  expect(container.querySelector("#transfer-destination").value).toBe(daily.id);
+  await navigate("accounts");
+  expect(container.textContent).toContain("Keine ausgehenden Überweisungen.");
+  expect(
+    container.querySelector('[aria-labelledby="accounts-heading"] .money')
+      .textContent,
+  ).toContain("100,00");
+});
+
+test("books a withdrawal from the selected account", async () => {
+  const fetchMock = installApi([savings]);
+  await render();
+  await navigate("booking");
+  await click('input[value="withdrawals"]');
+  await change("#booking-amount", "12,50");
+  await click("button[type=submit]");
+  expect(fetchMock).toHaveBeenCalledWith(
+    `/api/accounts/${savings.id}/withdrawals`,
+    expect.objectContaining({
+      method: "POST",
+      body: JSON.stringify({ amount: "12.50" }),
+    }),
+  );
+  expect(container.querySelector(".success").textContent).toContain("87,50");
+});
+
+test("selects history by account ID while displaying only account names", async () => {
+  const fetchMock = installApi([savings, daily]);
+  await render();
+
+  const picker = container.querySelector("#history-account");
+  expect(picker.options[1].textContent).toBe(daily.name);
+  expect(
+    container.querySelectorAll(
+      '[aria-labelledby="accounts-heading"] li button',
+    ),
+  ).toHaveLength(0);
+  await change("#history-account", daily.id);
+
+  expect(picker.value).toBe(daily.id);
+  expect(fetchMock).toHaveBeenLastCalledWith(
+    `/api/accounts/${daily.id}/transfers`,
+    { signal: expect.any(AbortSignal) },
   );
 });
 
-test("submits a name and displays the returned account details", async () => {
-  const accountId = "92f34ff0-38dd-4b6a-9c08-ccba66929b45";
+test("dismisses the account-created confirmation and restores focus", async () => {
+  installApi();
+  await render();
+  await addAccount("Urlaub");
+
+  expect(
+    container.querySelector(".dismissible-feedback").textContent,
+  ).toContain("wurde angelegt");
+  await click('button[aria-label="Hinweis schließen"]');
+
+  expect(container.querySelector(".dismissible-feedback")).toBeNull();
+  expect(document.activeElement).toBe(
+    container.querySelector(".hero .primary"),
+  );
+});
+
+test("shows a server reference and keeps a rejected account name", async () => {
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (_url, options) =>
+      options?.method === "POST"
+        ? Response.json(
+            {
+              message: "An unexpected error occurred.",
+              requestId: "request-42",
+            },
+            { status: 500 },
+          )
+        : Response.json([]),
+    ),
+  );
+  await render();
+  await addAccount("Urlaub");
+
+  expect(container.querySelector('[role="alert"]').textContent).toBe(
+    "An unexpected error occurred. (Request-ID: request-42)",
+  );
+  expect(container.querySelector("#account-name").value).toBe("Urlaub");
+});
+
+test("allows refreshing a failed account list and shows the selected history error", async () => {
   const fetchMock = vi
     .fn()
-    .mockResolvedValueOnce(Response.json([]))
     .mockResolvedValueOnce(
-      Response.json(
-        { id: accountId, name: "Urlaub", balance: "0.00" },
-        { status: 201 },
-      ),
+      Response.json({ detail: "Account list unavailable." }, { status: 503 }),
+    )
+    .mockResolvedValueOnce(Response.json([savings]))
+    .mockResolvedValueOnce(
+      Response.json({ detail: "History unavailable." }, { status: 503 }),
     );
   vi.stubGlobal("fetch", fetchMock);
   await render();
-
-  container.querySelector("input").value = "  Urlaub  ";
-  await act(async () => container.querySelector("button").click());
-
-  expect(fetchMock).toHaveBeenLastCalledWith("/api/accounts", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ name: "Urlaub" }),
-  });
-  expect(container.textContent).toContain("Kontoname: Urlaub");
-  expect(container.textContent).toContain(accountId);
-  expect(container.textContent).toContain("0,00 €");
-  expect(container.querySelector("li").textContent).toContain(accountId);
-});
-
-test("shows an error and re-enables creation when the API fails", async () => {
-  vi.stubGlobal(
-    "fetch",
-    vi
-      .fn()
-      .mockResolvedValueOnce(Response.json([]))
-      .mockResolvedValueOnce(new Response(null, { status: 503 })),
-  );
-  await render();
-
-  const button = container.querySelector("button");
-  container.querySelector("input").value = "Urlaub";
-  await act(async () => button.click());
-
   expect(container.querySelector('[role="alert"]').textContent).toBe(
-    "Konto konnte nicht erstellt werden.",
+    "Account list unavailable.",
   );
-  expect(button.disabled).toBe(false);
-});
+  await click(".compact");
 
-test("lists accounts with their balances and loads details when selected", async () => {
-  const account = { id: "first", name: "Urlaub", balance: "4.00" };
-  const fetchMock = vi
-    .fn()
-    .mockResolvedValueOnce(
-      Response.json([
-        account,
-        { id: "second", name: "Alltag", balance: "0.00" },
-      ]),
-    )
-    .mockResolvedValueOnce(Response.json({ ...account, balance: "5.50" }))
-    .mockResolvedValueOnce(Response.json([]));
-  vi.stubGlobal("fetch", fetchMock);
-  await render();
-
-  const items = container.querySelectorAll("li");
-  expect(items).toHaveLength(2);
-  expect(items[0].textContent).toContain("4,00 €");
-  expect(items[1].textContent).toContain("Alltag");
-
-  await act(async () => items[0].querySelector("button").click());
-
-  expect(fetchMock).toHaveBeenCalledWith("/api/accounts/first", {
-    signal: expect.any(AbortSignal),
-  });
-  const details = container.querySelector("dl").textContent;
-  expect(details).toContain("Urlaub");
-  expect(details).toContain("first");
-  expect(details).toContain("5,50 €");
-  expect(container.querySelector("li").textContent).toContain("5,50 €");
-  expect(container.textContent).toContain("Keine ausgehenden Überweisungen.");
-});
-
-test("shows an empty state when no accounts exist", async () => {
-  vi.stubGlobal("fetch", vi.fn().mockResolvedValueOnce(Response.json([])));
-
-  await render();
-
-  expect(container.textContent).toContain("Es sind keine Konten vorhanden.");
-  expect(container.querySelectorAll("li")).toHaveLength(0);
-});
-
-test("shows an error when the selected account cannot be loaded", async () => {
-  vi.stubGlobal(
-    "fetch",
-    vi
-      .fn()
-      .mockResolvedValueOnce(
-        Response.json([{ id: "first", name: "Urlaub", balance: "0.00" }]),
-      )
-      .mockResolvedValueOnce(new Response(null, { status: 404 })),
-  );
-  await render();
-
-  await act(async () => container.querySelector("li button").click());
-
+  expect(
+    container.querySelector('[aria-labelledby="accounts-heading"] .money')
+      .textContent,
+  ).toContain("100,00");
   expect(container.querySelector('[role="alert"]').textContent).toBe(
-    "Kontodetails konnten nicht geladen werden.",
-  );
-});
-
-test("updates the selected account and list only after the deposit is confirmed", async () => {
-  const account = { id: "first", name: "Urlaub", balance: "5.00" };
-  let confirmDeposit;
-  const depositResponse = new Promise((resolve) => {
-    confirmDeposit = resolve;
-  });
-  const fetchMock = vi
-    .fn()
-    .mockResolvedValueOnce(Response.json([account]))
-    .mockResolvedValueOnce(Response.json(account))
-    .mockResolvedValueOnce(Response.json([]))
-    .mockReturnValueOnce(depositResponse);
-  vi.stubGlobal("fetch", fetchMock);
-  await render();
-  await act(async () => container.querySelector("li button").click());
-
-  const amountInput = container.querySelector("#movement-amount");
-  amountInput.value = "10,25";
-  await act(async () => amountInput.form.querySelector("button").click());
-
-  expect(fetchMock).toHaveBeenLastCalledWith("/api/accounts/first/deposits", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ amount: "10.25" }),
-  });
-  expect(container.querySelector("dl").textContent).toContain("5,00 €");
-  expect(amountInput.disabled).toBe(true);
-
-  await act(async () => {
-    confirmDeposit(Response.json({ ...account, balance: "15.25" }));
-  });
-
-  expect(container.querySelector("dl").textContent).toContain("15,25 €");
-  expect(container.querySelector("li").textContent).toContain("15,25 €");
-  expect(amountInput.value).toBe("");
-  expect(amountInput.disabled).toBe(false);
-});
-
-test("shows an error and preserves the displayed balance when a deposit is rejected", async () => {
-  const account = { id: "first", name: "Urlaub", balance: "5.00" };
-  vi.stubGlobal(
-    "fetch",
-    vi
-      .fn()
-      .mockResolvedValueOnce(Response.json([account]))
-      .mockResolvedValueOnce(Response.json(account))
-      .mockResolvedValueOnce(Response.json([]))
-      .mockResolvedValueOnce(new Response(null, { status: 400 })),
-  );
-  await render();
-  await act(async () => container.querySelector("li button").click());
-
-  const amountInput = container.querySelector("#movement-amount");
-  amountInput.value = "0,001";
-  await act(async () => amountInput.form.querySelector("button").click());
-
-  expect(container.querySelector('[role="alert"]').textContent).toContain(
-    "centgenau",
-  );
-  expect(container.querySelector("dl").textContent).toContain("5,00 €");
-  expect(amountInput.value).toBe("0,001");
-});
-
-test("withdraws from the selected account and displays its confirmed balance", async () => {
-  const account = { id: "first", name: "Urlaub", balance: "5.25" };
-  const fetchMock = vi
-    .fn()
-    .mockResolvedValueOnce(Response.json([account]))
-    .mockResolvedValueOnce(Response.json(account))
-    .mockResolvedValueOnce(Response.json([]))
-    .mockResolvedValueOnce(Response.json({ ...account, balance: "0.00" }));
-  vi.stubGlobal("fetch", fetchMock);
-  await render();
-  await act(async () => container.querySelector("li button").click());
-
-  const amountInput = container.querySelector("#movement-amount");
-  amountInput.value = "5,25";
-  await act(async () =>
-    amountInput.form.querySelector('[value="withdrawals"]').click(),
-  );
-
-  expect(fetchMock).toHaveBeenLastCalledWith(
-    "/api/accounts/first/withdrawals",
-    {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ amount: "5.25" }),
-    },
-  );
-  expect(container.querySelector("dl").textContent).toContain("0,00 €");
-  expect(container.querySelector("li").textContent).toContain("0,00 €");
-});
-
-test.each([
-  [400, "centgenau"],
-  [409, "Das verfügbare Guthaben reicht"],
-])("explains a withdrawal rejected with HTTP %s", async (status, message) => {
-  const account = { id: "first", name: "Urlaub", balance: "5.00" };
-  vi.stubGlobal(
-    "fetch",
-    vi
-      .fn()
-      .mockResolvedValueOnce(Response.json([account]))
-      .mockResolvedValueOnce(Response.json(account))
-      .mockResolvedValueOnce(Response.json([]))
-      .mockResolvedValueOnce(new Response(null, { status })),
-  );
-  await render();
-  await act(async () => container.querySelector("li button").click());
-
-  const amountInput = container.querySelector("#movement-amount");
-  amountInput.value = "5,01";
-  await act(async () =>
-    amountInput.form.querySelector('[value="withdrawals"]').click(),
-  );
-
-  expect(container.querySelector('[role="alert"]').textContent).toContain(
-    message,
-  );
-  expect(container.querySelector("dl").textContent).toContain("5,00 €");
-  expect(amountInput.value).toBe("5,01");
-});
-
-test("refreshes the outgoing history and both balances after a confirmed transfer", async () => {
-  const source = { id: "first", name: "Urlaub", balance: "100.00" };
-  const destination = { id: "second", name: "Alltag", balance: "0.00" };
-  const firstBooking = {
-    destinationId: "second",
-    amount: "12.00",
-    bookedAt: "2026-12-05T12:00:00Z",
-  };
-  const latestBooking = {
-    ...firstBooking,
-    amount: "30.00",
-    bookedAt: "2026-12-06T12:00:00Z",
-  };
-  const fetchMock = vi
-    .fn()
-    .mockResolvedValueOnce(Response.json([source, destination]))
-    .mockResolvedValueOnce(Response.json(source))
-    .mockResolvedValueOnce(Response.json([firstBooking]))
-    .mockResolvedValueOnce(
-      Response.json({
-        source: { ...source, balance: "70.00" },
-        destination: { ...destination, balance: "30.00" },
-      }),
-    )
-    .mockResolvedValueOnce(Response.json([latestBooking, firstBooking]));
-  vi.stubGlobal("fetch", fetchMock);
-  await render();
-  await act(async () => container.querySelector("li button").click());
-  expect(container.querySelector("ol li").textContent).toContain(
-    "12,00 € an second",
-  );
-
-  const target = container.querySelector("#transfer-destination");
-  expect(Array.from(target.options, ({ value }) => value)).toEqual([
-    "",
-    "second",
-  ]);
-  target.value = "second";
-  container.querySelector("#transfer-amount").value = "30,00";
-  await act(async () => target.form.querySelector("button").click());
-
-  expect(fetchMock).toHaveBeenCalledWith("/api/accounts/first/transfers", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ amount: "30.00", destinationId: "second" }),
-  });
-  const [sourceRow, destinationRow] = container.querySelectorAll("li");
-  expect(sourceRow.textContent).toContain("70,00 €");
-  expect(destinationRow.textContent).toContain("30,00 €");
-  expect(container.querySelector("dl").textContent).toContain("70,00 €");
-  expect(fetchMock).toHaveBeenLastCalledWith("/api/accounts/first/transfers", {
-    signal: expect.any(AbortSignal),
-  });
-  const bookings = container.querySelectorAll("ol li");
-  expect(bookings).toHaveLength(2);
-  expect(bookings[0].textContent).toContain("30,00 € an second");
-  expect(bookings[0].querySelector("time").dateTime).toBe(
-    latestBooking.bookedAt,
-  );
-  expect(bookings[1].textContent).toContain("12,00 € an second");
-});
-
-test("shows insufficient funds and keeps both balances when a transfer is rejected", async () => {
-  const source = { id: "first", name: "Urlaub", balance: "20.00" };
-  const destination = { id: "second", name: "Alltag", balance: "5.00" };
-  vi.stubGlobal(
-    "fetch",
-    vi
-      .fn()
-      .mockResolvedValueOnce(Response.json([source, destination]))
-      .mockResolvedValueOnce(Response.json(source))
-      .mockResolvedValueOnce(Response.json([]))
-      .mockResolvedValueOnce(new Response(null, { status: 409 })),
-  );
-  await render();
-  await act(async () => container.querySelector("li button").click());
-
-  const target = container.querySelector("#transfer-destination");
-  target.value = "second";
-  container.querySelector("#transfer-amount").value = "30,00";
-  await act(async () => target.form.querySelector("button").click());
-
-  expect(container.querySelector('[role="alert"]').textContent).toContain(
-    "Das verfügbare Guthaben reicht für diese Überweisung nicht aus.",
-  );
-  const [sourceRow, destinationRow] = container.querySelectorAll("li");
-  expect(sourceRow.textContent).toContain("20,00 €");
-  expect(destinationRow.textContent).toContain("5,00 €");
-  expect(container.textContent).toContain("Keine ausgehenden Überweisungen.");
-});
-
-test("keeps the account details visible when the history request fails", async () => {
-  const account = { id: "first", name: "Urlaub", balance: "5.00" };
-  vi.stubGlobal(
-    "fetch",
-    vi
-      .fn()
-      .mockResolvedValueOnce(Response.json([account]))
-      .mockResolvedValueOnce(Response.json(account))
-      .mockResolvedValueOnce(new Response(null, { status: 503 })),
-  );
-  await render();
-  await act(async () => container.querySelector("li button").click());
-
-  expect(container.querySelector("dl").textContent).toContain("5,00 €");
-  expect(container.querySelector('[role="alert"]').textContent).toBe(
-    "Überweisungsverlauf konnte nicht geladen werden.",
+    "History unavailable.",
   );
 });
