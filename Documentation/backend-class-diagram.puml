@@ -1,0 +1,52 @@
+@startuml
+!pragma layout smetana
+title Banking API class diagram
+hide empty members
+skinparam classAttributeIconSize 0
+
+class AccountController <<REST controller>>
+class MoneyMovementController <<REST controller>>
+class BankingErrorLogging <<controller advice>>
+
+class BankService <<service>> {
+    +createAccount(name): Account
+    +listAccounts(): List<Account>
+    +findAccount(id): Optional<Account>
+    +deposit(id, amount): Account
+    +withdraw(id, amount): Account
+    +transfer(sourceId, destinationId, amount): Transfer
+    +listOutgoingTransfers(id): List<OutgoingTransfer>
+}
+
+class "BankService.AccountState" as AccountState <<internal>> {
+    -id: UUID
+    -name: String
+    -balanceInCents: long
+    -history: OutgoingTransfer[]
+}
+
+class "BankService.Account" as Account <<record>> {
+    id: UUID
+    name: String
+    balance: String
+}
+
+class "BankService.Transfer" as Transfer <<record>>
+
+class "BankService.OutgoingTransfer" as OutgoingTransfer <<record>> {
+    destinationId: UUID
+    amount: String
+    bookedAt: String
+}
+
+BankingErrorLogging ..> AccountController : handles unexpected errors
+BankingErrorLogging ..> MoneyMovementController : handles unexpected errors
+AccountController --> BankService : creates and reads accounts
+MoneyMovementController --> BankService : books movements and reads history
+BankService "1" *-- "0..*" AccountState : stores by UUID
+AccountState "1" *-- "0..50" OutgoingTransfer : retains in a ring buffer
+AccountState ..> Account : creates immutable snapshot
+BankService ..> Transfer : returns after a booking
+Transfer --> "1" Account : source
+Transfer --> "1" Account : destination
+@enduml
