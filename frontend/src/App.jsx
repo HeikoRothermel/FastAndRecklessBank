@@ -13,6 +13,10 @@ export default function App() {
   const [detailError, setDetailError] = useState("");
   const [movementError, setMovementError] = useState("");
   const [pendingMovement, setPendingMovement] = useState(null);
+  const [history, setHistory] = useState(null);
+  const [historyError, setHistoryError] = useState("");
+  const [historyRevision, setHistoryRevision] = useState(0);
+  const selectedAccountId = selectedAccount?.id;
 
   async function createAccount(event) {
     event.preventDefault();
@@ -112,6 +116,11 @@ export default function App() {
             updatedAccounts.find(({ id }) => id === account.id) ?? account,
         ),
       );
+      if (isTransfer) {
+        setHistory(null);
+        setHistoryError("");
+        setHistoryRevision((revision) => revision + 1);
+      }
       form.reset();
     } catch {
       setMovementError(
@@ -197,6 +206,38 @@ export default function App() {
     return () => controller.abort();
   }, [selection]);
 
+  useEffect(() => {
+    if (!selectedAccountId) {
+      return;
+    }
+
+    const controller = new AbortController();
+
+    async function loadHistory() {
+      try {
+        const response = await fetch(
+          `/api/accounts/${selectedAccountId}/transfers`,
+          { signal: controller.signal },
+        );
+        if (!response.ok) {
+          throw new Error(`Request failed with status ${response.status}`);
+        }
+
+        const outgoingTransfers = await response.json();
+        if (!controller.signal.aborted) {
+          setHistory(outgoingTransfers);
+        }
+      } catch {
+        if (!controller.signal.aborted) {
+          setHistoryError("Überweisungsverlauf konnte nicht geladen werden.");
+        }
+      }
+    }
+
+    loadHistory();
+    return () => controller.abort();
+  }, [selectedAccountId, historyRevision]);
+
   const transferDestinations = accounts.filter(
     ({ id }) => id !== selectedAccount?.id,
   );
@@ -249,6 +290,8 @@ export default function App() {
                     setSelectedAccount(null);
                     setDetailError("");
                     setMovementError("");
+                    setHistory(null);
+                    setHistoryError("");
                     setSelection({ id });
                   }}
                 >
@@ -346,6 +389,32 @@ export default function App() {
                     {movementError}
                   </p>
                 )}
+                <section aria-labelledby="outgoing-transfers-heading">
+                  <h4 id="outgoing-transfers-heading">
+                    Ausgehende Überweisungen
+                  </h4>
+                  {historyError && <p role="alert">{historyError}</p>}
+                  {!history && !historyError && (
+                    <p role="status">Überweisungsverlauf wird geladen…</p>
+                  )}
+                  {history?.length === 0 && (
+                    <p>Keine ausgehenden Überweisungen.</p>
+                  )}
+                  {history?.length > 0 && (
+                    <ol>
+                      {history.map(
+                        ({ destinationId, amount, bookedAt }, index) => (
+                          <li key={`${bookedAt}-${index}`}>
+                            {amount.replace(".", ",")} € an {destinationId}{" "}
+                            <time dateTime={bookedAt}>
+                              {new Date(bookedAt).toLocaleString("de-DE")}
+                            </time>
+                          </li>
+                        ),
+                      )}
+                    </ol>
+                  )}
+                </section>
               </>
             )}
           </section>
