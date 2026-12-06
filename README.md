@@ -1,24 +1,24 @@
 # Spring Boot + React Dummy App
 
-Eine kleine Beispielanwendung mit einer Spring-Boot-API und einem React-Frontend.
-Das Frontend ruft `GET /api/hello` auf und zeigt die Antwort der API an.
+A small sample application with a Spring Boot API and a React frontend.
+You can use the frontend to create accounts, list them, and view their details.
 
-## Voraussetzungen
+## Prerequisites
 
-- JDK 17 oder neuer
-- Maven 3.9 oder neuer
-- Node.js 24.x mit npm
+- JDK 17 or later
+- Maven 3.9 or later
+- Node.js 24.x with npm
 
-## Lokal starten
+## Run locally
 
-In einem Terminal das Backend starten:
+Start the backend in one terminal.
 
 ```sh
 cd backend
 mvn spring-boot:run
 ```
 
-In einem zweiten Terminal das Frontend starten:
+Start the frontend in a second terminal.
 
 ```sh
 cd frontend
@@ -26,8 +26,8 @@ npm ci
 npm run dev
 ```
 
-Die von Vite angezeigte lokale URL im Browser öffnen. Vite leitet `/api` an
-Spring Boot unter `http://127.0.0.1:8081` weiter.
+Open the local URL shown by Vite in your browser. Vite proxies `/api` requests
+to Spring Boot at `http://127.0.0.1:8081`.
 
 ## Tests
 
