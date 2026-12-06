@@ -326,6 +326,39 @@ h2 {
   color: #547180;
   opacity: 1;
 }
+@supports (appearance: base-select) and selector(::picker(select)) {
+  .account-picker,
+  .account-picker::picker(select) {
+    appearance: base-select;
+  }
+  .account-picker::picker(select) {
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    color: var(--ink);
+  }
+  .account-picker option {
+    min-height: 40px;
+    padding: 8px 12px;
+  }
+  .account-picker option:is(:hover, :focus-visible) {
+    background: #e8f1f5;
+  }
+  .account-picker selectedcontent {
+    min-width: 0;
+  }
+  .account-option-text {
+    display: block;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .account-option-id {
+    color: #526b79;
+    font-size: 0.875em;
+    font-weight: 400;
+  }
+}
 .form-actions {
   display: flex;
   justify-content: end;

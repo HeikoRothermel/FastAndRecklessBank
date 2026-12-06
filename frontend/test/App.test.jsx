@@ -234,12 +234,14 @@ test("books a withdrawal from the selected account", async () => {
   expect(container.querySelector(".success").textContent).toContain("87,50");
 });
 
-test("selects history by account ID while displaying only account names", async () => {
+test("selects history by account ID and shows the short ID beside each name", async () => {
   const fetchMock = installApi([savings, daily]);
   await render();
 
   const picker = container.querySelector("#history-account");
-  expect(picker.options[1].textContent).toBe(daily.name);
+  expect(picker.options[1].textContent).toBe(
+    `${daily.name} · ${daily.id.slice(0, 8)}`,
+  );
   expect(
     container.querySelectorAll(
       '[aria-labelledby="accounts-heading"] li button',
