@@ -3,7 +3,16 @@ const pages = [
   { id: "booking", label: "Geld bewegen" },
 ];
 
-export default function BankNavigation({ page, onChange, disabled }) {
+export default function BankNavigation({
+  page,
+  onChange,
+  disabled,
+  theme,
+  onToggleTheme,
+}) {
+  const dark = theme === "dark";
+  const action = dark ? "Helles Design" : "Dunkles Design";
+
   return (
     <aside className="sidebar">
       <div className="brand">
@@ -35,6 +44,18 @@ export default function BankNavigation({ page, onChange, disabled }) {
           </button>
         ))}
       </nav>
+      <button
+        type="button"
+        className="theme-toggle"
+        aria-label={`${action} aktivieren`}
+        title={`${action} aktivieren`}
+        onClick={onToggleTheme}
+      >
+        <span className="theme-icon" aria-hidden="true">
+          {dark ? "☀" : "☾"}
+        </span>
+        <span className="theme-toggle-label">{action}</span>
+      </button>
     </aside>
   );
 }

@@ -17,6 +17,7 @@ const outgoing = {
 };
 
 beforeEach(() => {
+  localStorage.clear();
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   container = document.createElement("div");
   document.body.append(container);
@@ -26,6 +27,7 @@ beforeEach(() => {
 afterEach(() => {
   act(() => root.unmount());
   container.remove();
+  localStorage.clear();
   vi.unstubAllGlobals();
 });
 
@@ -120,6 +122,41 @@ async function navigate(page) {
     `.primary-nav button:${page === "accounts" ? "first-child" : "last-child"}`,
   );
 }
+
+test("follows the system theme until the user chooses a mode and remembers that choice", async () => {
+  const preference = new EventTarget();
+  preference.matches = false;
+  vi.stubGlobal("matchMedia", vi.fn().mockReturnValue(preference));
+  installApi();
+  await render();
+
+  const shell = () => container.querySelector(".app-shell");
+  const toggle = () => container.querySelector(".theme-toggle");
+  expect(shell().dataset.theme).toBe("light");
+
+  await act(async () => {
+    preference.matches = true;
+    preference.dispatchEvent(
+      Object.assign(new Event("change"), { matches: true }),
+    );
+  });
+  expect(shell().dataset.theme).toBe("dark");
+  expect(toggle().getAttribute("aria-label")).toBe("Helles Design aktivieren");
+
+  await click(".theme-toggle");
+  expect(shell().dataset.theme).toBe("light");
+  expect(toggle().getAttribute("aria-label")).toBe("Dunkles Design aktivieren");
+  expect(localStorage.getItem("bank-color-theme")).toBe("light");
+
+  act(() => root.unmount());
+  root = createRoot(container);
+  await render();
+  expect(shell().dataset.theme).toBe("light");
+
+  await click(".theme-toggle");
+  expect(shell().dataset.theme).toBe("dark");
+  expect(localStorage.getItem("bank-color-theme")).toBe("dark");
+});
 
 test("shows loading and empty states, then provides a path to create an account from bookings", async () => {
   let loadAccounts;

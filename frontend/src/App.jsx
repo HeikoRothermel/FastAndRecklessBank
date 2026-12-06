@@ -5,11 +5,13 @@ import AccountsTab from "./components/AccountsTab.jsx";
 import BankNavigation from "./components/BankNavigation.jsx";
 import BookingTab from "./components/BookingTab.jsx";
 import { euros } from "./formatting.js";
+import { useColorTheme } from "./useColorTheme.js";
 import "./styles.css";
 
 /** Coordinates shared account data, navigation, and booking state across both tabs. */
 export default function App() {
   const createAccountButton = useRef(null);
+  const { theme, toggleTheme } = useColorTheme();
   const [page, setPage] = useState("accounts");
   const [accounts, setAccounts] = useState([]);
   const [selection, setSelection] = useState("");
@@ -181,11 +183,13 @@ export default function App() {
       : null;
 
   return (
-    <div className="app-shell">
+    <div className="app-shell" data-theme={theme}>
       <BankNavigation
         page={page}
         onChange={changePage}
         disabled={pending || creating}
+        theme={theme}
+        onToggleTheme={toggleTheme}
       />
 
       <main>
