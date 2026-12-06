@@ -7,6 +7,7 @@ import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.locks.ReentrantReadWriteLock;
+import java.util.function.LongBinaryOperator;
 import java.util.regex.Pattern;
 import org.springframework.stereotype.Service;
 
@@ -53,6 +54,14 @@ public class BankService {
     }
 
     public Account deposit(UUID id, String amount) {
+        return changeBalance(id, parseAmount(amount), Math::addExact);
+    }
+
+    public Account withdraw(UUID id, String amount) {
+        return changeBalance(id, parseAmount(amount), BankService::subtractAvailableBalance);
+    }
+
+    private static long parseAmount(String amount) {
         if (amount == null || !DECIMAL_AMOUNT.matcher(amount).matches()) {
             throw new IllegalArgumentException(
                     "Expected a decimal amount with up to two fractional digits");
@@ -61,7 +70,10 @@ public class BankService {
         if (cents <= 0) {
             throw new IllegalArgumentException("Amount must be positive");
         }
+        return cents;
+    }
 
+    private Account changeBalance(UUID id, long cents, LongBinaryOperator updateBalance) {
         accountsLock.readLock().lock();
         try {
             AccountState account = accounts.get(id);
@@ -69,11 +81,25 @@ public class BankService {
                 throw new NoSuchElementException("Account not found");
             }
             synchronized (account) {
-                account.balanceInCents = Math.addExact(account.balanceInCents, cents);
+                account.balanceInCents = updateBalance.applyAsLong(account.balanceInCents, cents);
                 return account.snapshot();
             }
         } finally {
             accountsLock.readLock().unlock();
+        }
+    }
+
+    private static long subtractAvailableBalance(long balance, long cents) {
+        if (cents > balance) {
+            throw new InsufficientFundsException();
+        }
+        return balance - cents;
+    }
+
+    static final class InsufficientFundsException extends RuntimeException {
+
+        InsufficientFundsException() {
+            super("Insufficient funds");
         }
     }
 
