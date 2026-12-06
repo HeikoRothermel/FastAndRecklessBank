@@ -163,7 +163,7 @@ test("updates the selected account and list only after the deposit is confirmed"
   await render();
   await act(async () => container.querySelector("li button").click());
 
-  const amountInput = container.querySelector("#deposit-amount");
+  const amountInput = container.querySelector("#movement-amount");
   amountInput.value = "10,25";
   await act(async () => amountInput.form.querySelector("button").click());
 
@@ -198,7 +198,7 @@ test("shows an error and preserves the displayed balance when a deposit is rejec
   await render();
   await act(async () => container.querySelector("li button").click());
 
-  const amountInput = container.querySelector("#deposit-amount");
+  const amountInput = container.querySelector("#movement-amount");
   amountInput.value = "0,001";
   await act(async () => amountInput.form.querySelector("button").click());
 
@@ -207,4 +207,62 @@ test("shows an error and preserves the displayed balance when a deposit is rejec
   );
   expect(container.querySelector("dl").textContent).toContain("5,00 €");
   expect(amountInput.value).toBe("0,001");
+});
+
+test("withdraws from the selected account and displays its confirmed balance", async () => {
+  const account = { id: "first", name: "Urlaub", balance: "5.25" };
+  const fetchMock = vi
+    .fn()
+    .mockResolvedValueOnce(Response.json([account]))
+    .mockResolvedValueOnce(Response.json(account))
+    .mockResolvedValueOnce(Response.json({ ...account, balance: "0.00" }));
+  vi.stubGlobal("fetch", fetchMock);
+  await render();
+  await act(async () => container.querySelector("li button").click());
+
+  const amountInput = container.querySelector("#movement-amount");
+  amountInput.value = "5,25";
+  await act(async () =>
+    amountInput.form.querySelector('[value="withdrawals"]').click(),
+  );
+
+  expect(fetchMock).toHaveBeenLastCalledWith(
+    "/api/accounts/first/withdrawals",
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ amount: "5.25" }),
+    },
+  );
+  expect(container.querySelector("dl").textContent).toContain("0,00 €");
+  expect(container.querySelector("li").textContent).toContain("0,00 €");
+});
+
+test.each([
+  [400, "centgenau"],
+  [409, "Das verfügbare Guthaben reicht"],
+])("explains a withdrawal rejected with HTTP %s", async (status, message) => {
+  const account = { id: "first", name: "Urlaub", balance: "5.00" };
+  vi.stubGlobal(
+    "fetch",
+    vi
+      .fn()
+      .mockResolvedValueOnce(Response.json([account]))
+      .mockResolvedValueOnce(Response.json(account))
+      .mockResolvedValueOnce(new Response(null, { status })),
+  );
+  await render();
+  await act(async () => container.querySelector("li button").click());
+
+  const amountInput = container.querySelector("#movement-amount");
+  amountInput.value = "5,01";
+  await act(async () =>
+    amountInput.form.querySelector('[value="withdrawals"]').click(),
+  );
+
+  expect(container.querySelector('[role="alert"]').textContent).toContain(
+    message,
+  );
+  expect(container.querySelector("dl").textContent).toContain("5,00 €");
+  expect(amountInput.value).toBe("5,01");
 });

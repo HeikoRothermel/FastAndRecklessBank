@@ -11,8 +11,8 @@ export default function App() {
   const [selection, setSelection] = useState(null);
   const [selectedAccount, setSelectedAccount] = useState(null);
   const [detailError, setDetailError] = useState("");
-  const [depositError, setDepositError] = useState("");
-  const [isDepositing, setIsDepositing] = useState(false);
+  const [movementError, setMovementError] = useState("");
+  const [pendingMovement, setPendingMovement] = useState(null);
 
   async function createAccount(event) {
     event.preventDefault();
@@ -51,16 +51,17 @@ export default function App() {
     }
   }
 
-  async function deposit(event) {
+  async function moveMoney(event) {
     event.preventDefault();
     const form = event.currentTarget;
+    const movement = event.nativeEvent.submitter?.value || "deposits";
     const amount = new FormData(form).get("amount").trim().replace(",", ".");
-    setDepositError("");
-    setIsDepositing(true);
+    setMovementError("");
+    setPendingMovement(movement);
 
     try {
       const response = await fetch(
-        `/api/accounts/${selectedAccount.id}/deposits`,
+        `/api/accounts/${selectedAccount.id}/${movement}`,
         {
           method: "POST",
           headers: { "Content-Type": "application/json" },
@@ -68,9 +69,19 @@ export default function App() {
         },
       );
       if (response.status === 400) {
-        setDepositError(
+        setMovementError(
           "Der Betrag muss positiv, centgenau und im zulässigen Bereich sein.",
         );
+        return;
+      }
+      if (response.status === 409 && movement === "withdrawals") {
+        setMovementError(
+          "Das verfügbare Guthaben reicht für diese Auszahlung nicht aus.",
+        );
+        return;
+      }
+      if (response.status === 404) {
+        setMovementError("Das ausgewählte Konto wurde nicht gefunden.");
         return;
       }
       if (!response.ok) {
@@ -86,11 +97,11 @@ export default function App() {
       );
       form.reset();
     } catch {
-      setDepositError(
-        "Einzahlung konnte nicht bestätigt werden. Prüfe den Saldo vor einem erneuten Versuch.",
+      setMovementError(
+        "Die Buchung konnte nicht bestätigt werden. Prüfe den Saldo vor einem erneuten Versuch.",
       );
     } finally {
-      setIsDepositing(false);
+      setPendingMovement(null);
     }
   }
 
@@ -211,12 +222,12 @@ export default function App() {
               <li key={id}>
                 <button
                   type="button"
-                  disabled={isDepositing}
+                  disabled={pendingMovement !== null}
                   aria-pressed={id === selection?.id}
                   onClick={() => {
                     setSelectedAccount(null);
                     setDetailError("");
-                    setDepositError("");
+                    setMovementError("");
                     setSelection({ id });
                   }}
                 >
@@ -244,22 +255,37 @@ export default function App() {
                   <dt>Aktueller Saldo</dt>
                   <dd>{selectedAccount.balance.replace(".", ",")} €</dd>
                 </dl>
-                <form onSubmit={deposit}>
-                  <label htmlFor="deposit-amount">Einzahlungsbetrag (€)</label>{" "}
+                <form onSubmit={moveMoney}>
+                  <label htmlFor="movement-amount">Betrag (€)</label>{" "}
                   <input
-                    id="deposit-amount"
+                    id="movement-amount"
                     name="amount"
                     inputMode="decimal"
                     required
-                    disabled={isDepositing}
+                    disabled={pendingMovement !== null}
                   />{" "}
-                  <button type="submit" disabled={isDepositing}>
-                    {isDepositing ? "Einzahlung läuft…" : "Einzahlen"}
+                  <button
+                    type="submit"
+                    value="deposits"
+                    disabled={pendingMovement !== null}
+                  >
+                    {pendingMovement === "deposits"
+                      ? "Einzahlung läuft…"
+                      : "Einzahlen"}
+                  </button>{" "}
+                  <button
+                    type="submit"
+                    value="withdrawals"
+                    disabled={pendingMovement !== null}
+                  >
+                    {pendingMovement === "withdrawals"
+                      ? "Auszahlung läuft…"
+                      : "Auszahlen"}
                   </button>
                 </form>
-                {depositError && (
+                {movementError && (
                   <p className="error" role="alert">
-                    {depositError}
+                    {movementError}
                   </p>
                 )}
               </>

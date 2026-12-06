@@ -2,6 +2,7 @@ package com.example.demo;
 
 import static org.hamcrest.MatcherAssert.assertThat;
 import static org.hamcrest.Matchers.containsInAnyOrder;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -10,6 +11,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import com.jayway.jsonpath.JsonPath;
 import java.util.List;
 import java.util.UUID;
+import java.util.concurrent.Callable;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
@@ -78,40 +80,107 @@ class MoneyMovementControllerTest {
 
     @Test
     void concurrentDepositsBothIncreaseBalance() throws Exception {
+        assertThat(
+                runConcurrently(
+                        () -> {
+                            String response =
+                                    deposit(accountId, "\"10.00\"")
+                                            .andExpect(status().isOk())
+                                            .andReturn()
+                                            .getResponse()
+                                            .getContentAsString();
+                            return JsonPath.<String>read(response, "$.balance");
+                        }),
+                containsInAnyOrder("10.00", "20.00"));
+        assertBalance("20.00");
+    }
+
+    @Test
+    void withdrawsExactAvailableBalance() throws Exception {
+        deposit(accountId, "\"5.25\"").andExpect(status().isOk());
+        withdraw(accountId, "\"5.25\"")
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.id").value(accountId.toString()))
+                .andExpect(jsonPath("$.balance").value("0.00"));
+        assertBalance("0.00");
+        mockMvc.perform(get("/api/accounts"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[0].balance").value("0.00"));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"\"0\"", "\"-1.00\"", "\"0.001\"", "10.25"})
+    void rejectsInvalidWithdrawalAmountsWithoutChangingBalance(String amountJson) throws Exception {
+        deposit(accountId, "\"5.00\"").andExpect(status().isOk());
+        withdraw(accountId, amountJson)
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.detail").isNotEmpty());
+        assertBalance("5.00");
+    }
+
+    @Test
+    void rejectsWithdrawalFromUnknownAccount() throws Exception {
+        withdraw(UUID.randomUUID(), "\"1.00\"")
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.detail").value("Account not found"));
+    }
+
+    @Test
+    void rejectsWithdrawalWithInsufficientFundsWithoutChangingBalance() throws Exception {
+        deposit(accountId, "\"5.00\"").andExpect(status().isOk());
+        withdraw(accountId, "\"5.01\"")
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.detail").value("Insufficient funds"));
+        assertBalance("5.00");
+    }
+
+    @Test
+    void concurrentWithdrawalsCannotSpendTheSameFunds() throws Exception {
+        deposit(accountId, "\"100.00\"").andExpect(status().isOk());
+
+        assertThat(
+                runConcurrently(
+                        () ->
+                                withdraw(accountId, "\"80.00\"")
+                                        .andReturn()
+                                        .getResponse()
+                                        .getStatus()),
+                containsInAnyOrder(200, 409));
+        assertBalance("20.00");
+    }
+
+    private <T> List<T> runConcurrently(Callable<T> request) throws Exception {
         var executor = Executors.newFixedThreadPool(2);
         var ready = new CountDownLatch(2);
         var start = new CountDownLatch(1);
+        Callable<T> synchronizedStart =
+                () -> {
+                    ready.countDown();
+                    start.await();
+                    return request.call();
+                };
         try {
-            var first = executor.submit(() -> awaitAndDeposit(ready, start));
-            var second = executor.submit(() -> awaitAndDeposit(ready, start));
-            if (!ready.await(5, TimeUnit.SECONDS)) {
-                throw new AssertionError("Deposit requests did not start in time");
-            }
+            var first = executor.submit(synchronizedStart);
+            var second = executor.submit(synchronizedStart);
+            assertTrue(ready.await(5, TimeUnit.SECONDS), "Requests did not start in time");
             start.countDown();
-            assertThat(
-                    List.of(first.get(5, TimeUnit.SECONDS), second.get(5, TimeUnit.SECONDS)),
-                    containsInAnyOrder("10.00", "20.00"));
-            assertBalance("20.00");
+            return List.of(first.get(5, TimeUnit.SECONDS), second.get(5, TimeUnit.SECONDS));
         } finally {
             executor.shutdownNow();
         }
     }
 
-    private String awaitAndDeposit(CountDownLatch ready, CountDownLatch start) throws Exception {
-        ready.countDown();
-        start.await();
-        String response =
-                deposit(accountId, "\"10.00\"")
-                        .andExpect(status().isOk())
-                        .andReturn()
-                        .getResponse()
-                        .getContentAsString();
-        return JsonPath.read(response, "$.balance");
+    private ResultActions deposit(UUID id, String amountJson) throws Exception {
+        return moveMoney(id, "deposits", amountJson);
     }
 
-    private ResultActions deposit(UUID id, String amountJson) throws Exception {
+    private ResultActions withdraw(UUID id, String amountJson) throws Exception {
+        return moveMoney(id, "withdrawals", amountJson);
+    }
+
+    private ResultActions moveMoney(UUID id, String movement, String amountJson) throws Exception {
         return mockMvc.perform(
-                post("/api/accounts/{id}/deposits", id)
+                post("/api/accounts/{id}/{movement}", id, movement)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"amount\":" + amountJson + "}"));
     }
