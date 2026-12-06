@@ -7,6 +7,7 @@ import BookingTab from "./components/BookingTab.jsx";
 import { euros } from "./formatting.js";
 import "./styles.css";
 
+/** Coordinates shared account data, navigation, and booking state across both tabs. */
 export default function App() {
   const createAccountButton = useRef(null);
   const [page, setPage] = useState("accounts");
@@ -173,6 +174,7 @@ export default function App() {
   }
 
   const overview = page === "accounts";
+  // Hide results for the previous account or refresh while the new history request is pending.
   const visibleHistory =
     history?.id === selectedId && history.version === historyVersion
       ? history

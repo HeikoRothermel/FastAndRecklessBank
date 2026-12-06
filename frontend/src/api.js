@@ -1,4 +1,5 @@
 function logApiEvent(level, reason, url, options, details = {}) {
+  // Log the route shape without account identifiers or query values.
   const route = url
     .split("?")[0]
     .replace(/^\/api\/accounts\/[^/]+(?=\/|$)/, "/api/accounts/{id}");
@@ -18,6 +19,7 @@ function debugEnabled() {
   }
 }
 
+/** Reads the API response and exposes a displayable error with its request ID when available. */
 export async function requestJson(url, options, fallback) {
   const startedAt = debugEnabled() ? performance.now() : null;
   let response;
@@ -30,6 +32,7 @@ export async function requestJson(url, options, fallback) {
     throw new Error(fallback);
   }
 
+  // Fetch resolves when headers arrive. JSON decoding is outside the timing measurement.
   if (startedAt !== null && !options?.signal?.aborted) {
     logApiEvent("debug", "http-response", url, options, {
       status: response.status,
