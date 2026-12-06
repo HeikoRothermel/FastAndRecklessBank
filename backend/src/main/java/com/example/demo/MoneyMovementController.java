@@ -22,16 +22,22 @@ public class MoneyMovementController {
 
     @PostMapping("/api/accounts/{id}/deposits")
     public BankService.Account deposit(@PathVariable UUID id, @RequestBody AmountRequest request) {
-        return bankService.deposit(id, request.decimalAmount());
+        return bankService.deposit(id, decimalAmount(request.amount()));
     }
 
     @PostMapping("/api/accounts/{id}/withdrawals")
     public BankService.Account withdraw(@PathVariable UUID id, @RequestBody AmountRequest request) {
-        return bankService.withdraw(id, request.decimalAmount());
+        return bankService.withdraw(id, decimalAmount(request.amount()));
+    }
+
+    @PostMapping("/api/accounts/{id}/transfers")
+    public BankService.Transfer transfer(
+            @PathVariable UUID id, @RequestBody TransferRequest request) {
+        return bankService.transfer(id, request.destinationId(), decimalAmount(request.amount()));
     }
 
     @ExceptionHandler(IllegalArgumentException.class)
-    public ProblemDetail invalidAmount(IllegalArgumentException error) {
+    public ProblemDetail invalidRequest(IllegalArgumentException error) {
         return ProblemDetail.forStatusAndDetail(HttpStatus.BAD_REQUEST, error.getMessage());
     }
 
@@ -51,13 +57,14 @@ public class MoneyMovementController {
         return ProblemDetail.forStatusAndDetail(HttpStatus.CONFLICT, error.getMessage());
     }
 
-    public record AmountRequest(JsonNode amount) {
-
-        String decimalAmount() {
-            if (amount == null || !amount.isTextual()) {
-                throw new IllegalArgumentException("Amount must be a decimal string");
-            }
-            return amount.textValue();
+    private static String decimalAmount(JsonNode amount) {
+        if (amount == null || !amount.isTextual()) {
+            throw new IllegalArgumentException("Amount must be a decimal string");
         }
+        return amount.textValue();
     }
+
+    public record AmountRequest(JsonNode amount) {}
+
+    public record TransferRequest(UUID destinationId, JsonNode amount) {}
 }

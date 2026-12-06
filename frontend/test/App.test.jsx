@@ -266,3 +266,67 @@ test.each([
   expect(container.querySelector("dl").textContent).toContain("5,00 €");
   expect(amountInput.value).toBe("5,01");
 });
+
+test("transfers to the selected destination and displays both confirmed balances", async () => {
+  const source = { id: "first", name: "Urlaub", balance: "100.00" };
+  const destination = { id: "second", name: "Alltag", balance: "0.00" };
+  const fetchMock = vi
+    .fn()
+    .mockResolvedValueOnce(Response.json([source, destination]))
+    .mockResolvedValueOnce(Response.json(source))
+    .mockResolvedValueOnce(
+      Response.json({
+        source: { ...source, balance: "70.00" },
+        destination: { ...destination, balance: "30.00" },
+      }),
+    );
+  vi.stubGlobal("fetch", fetchMock);
+  await render();
+  await act(async () => container.querySelector("li button").click());
+
+  const target = container.querySelector("#transfer-destination");
+  expect(Array.from(target.options, ({ value }) => value)).toEqual([
+    "",
+    "second",
+  ]);
+  target.value = "second";
+  container.querySelector("#transfer-amount").value = "30,00";
+  await act(async () => target.form.querySelector("button").click());
+
+  expect(fetchMock).toHaveBeenLastCalledWith("/api/accounts/first/transfers", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ amount: "30.00", destinationId: "second" }),
+  });
+  const [sourceRow, destinationRow] = container.querySelectorAll("li");
+  expect(sourceRow.textContent).toContain("70,00 €");
+  expect(destinationRow.textContent).toContain("30,00 €");
+  expect(container.querySelector("dl").textContent).toContain("70,00 €");
+});
+
+test("shows insufficient funds and keeps both balances when a transfer is rejected", async () => {
+  const source = { id: "first", name: "Urlaub", balance: "20.00" };
+  const destination = { id: "second", name: "Alltag", balance: "5.00" };
+  vi.stubGlobal(
+    "fetch",
+    vi
+      .fn()
+      .mockResolvedValueOnce(Response.json([source, destination]))
+      .mockResolvedValueOnce(Response.json(source))
+      .mockResolvedValueOnce(new Response(null, { status: 409 })),
+  );
+  await render();
+  await act(async () => container.querySelector("li button").click());
+
+  const target = container.querySelector("#transfer-destination");
+  target.value = "second";
+  container.querySelector("#transfer-amount").value = "30,00";
+  await act(async () => target.form.querySelector("button").click());
+
+  expect(container.querySelector('[role="alert"]').textContent).toContain(
+    "Das verfügbare Guthaben reicht für diese Überweisung nicht aus.",
+  );
+  const [sourceRow, destinationRow] = container.querySelectorAll("li");
+  expect(sourceRow.textContent).toContain("20,00 €");
+  expect(destinationRow.textContent).toContain("5,00 €");
+});
