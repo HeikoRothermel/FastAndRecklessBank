@@ -59,3 +59,54 @@ test.each([
     "Backend nicht erreichbar",
   );
 });
+
+test("submits a name and displays the returned account details", async () => {
+  const accountId = "92f34ff0-38dd-4b6a-9c08-ccba66929b45";
+  const fetchMock = vi
+    .fn()
+    .mockResolvedValueOnce(
+      Response.json({ message: "Hello from Spring Boot!" }),
+    )
+    .mockResolvedValueOnce(
+      Response.json(
+        { id: accountId, name: "Urlaub", balance: "0.00" },
+        { status: 201 },
+      ),
+    );
+  vi.stubGlobal("fetch", fetchMock);
+  await render();
+
+  container.querySelector("input").value = "  Urlaub  ";
+  await act(async () => container.querySelector("button").click());
+
+  expect(fetchMock).toHaveBeenLastCalledWith("/api/accounts", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ name: "Urlaub" }),
+  });
+  expect(container.textContent).toContain("Kontoname: Urlaub");
+  expect(container.textContent).toContain(accountId);
+  expect(container.textContent).toContain("0,00 €");
+});
+
+test("shows an error and re-enables creation when the API fails", async () => {
+  vi.stubGlobal(
+    "fetch",
+    vi
+      .fn()
+      .mockResolvedValueOnce(
+        Response.json({ message: "Hello from Spring Boot!" }),
+      )
+      .mockResolvedValueOnce(new Response(null, { status: 503 })),
+  );
+  await render();
+
+  const button = container.querySelector("button");
+  container.querySelector("input").value = "Urlaub";
+  await act(async () => button.click());
+
+  expect(container.querySelector('[role="alert"]').textContent).toBe(
+    "Konto konnte nicht erstellt werden.",
+  );
+  expect(button.disabled).toBe(false);
+});

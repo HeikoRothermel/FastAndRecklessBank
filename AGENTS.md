@@ -28,7 +28,8 @@ Before merging into `master`, verify that the GitHub Actions checks **Backend te
 - Have both controllers handle HTTP requests and delegate business logic to
   `BankService`. Define a private `AccountState` inside the service to hold
   each account's ID, name, and mutable balance. Store accounts in a
-  `HashMap<UUID, AccountState>` and return immutable snapshots to callers.
+  `ConcurrentHashMap<UUID, AccountState>` and return immutable snapshots to
+  callers.
 - Store and calculate balances as `long` cents. Accept decimal amounts as
   strings with up to two fractional digits and convert them exactly with
   `BigDecimal.movePointRight(2).longValueExact()`. Reject nonpositive amounts
@@ -37,13 +38,13 @@ Before merging into `master`, verify that the GitHub Actions checks **Backend te
 
 ## Concurrent access
 
-- Use one `ReentrantReadWriteLock` to protect the account map and coordinate
-  account snapshots. Hold the write lock when adding a map entry or copying
-  the account listing. Hold at least the read lock for every map lookup.
-  Release explicit locks in `finally` blocks.
-- Hold the read lock from account lookup through the end of each money
-  movement. Use `synchronized` on the affected `AccountState` for deposits
-  and withdrawals so operations on separate accounts can proceed concurrently.
+- Use one `ReentrantReadWriteLock` to coordinate account creation and balance
+  changes with account listings. Hold the shared read lock when adding an
+  account with `putIfAbsent` and throughout each balance update. Account
+  lookups may use the concurrent map directly. Release explicit locks in
+  `finally` blocks.
+- Use `synchronized` on the affected `AccountState` for deposits and
+  withdrawals so operations on separate accounts can proceed concurrently.
 - For transfers, reject identical source and destination accounts and acquire
   both account monitors in ascending UUID order, regardless of transfer
   direction. Check available funds and calculate the credited balance while
