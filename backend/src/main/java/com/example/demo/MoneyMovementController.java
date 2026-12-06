@@ -2,18 +2,14 @@ package com.example.demo;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.List;
-import java.util.NoSuchElementException;
 import java.util.UUID;
-import org.springframework.http.HttpStatus;
-import org.springframework.http.ProblemDetail;
-import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RestController;
 
-/** Exposes bookings and outgoing history and maps known booking failures to HTTP responses. */
+/** Exposes booking operations and outgoing transfer history over HTTP. */
 @RestController
 public class MoneyMovementController {
 
@@ -44,31 +40,10 @@ public class MoneyMovementController {
         return bankService.listOutgoingTransfers(id);
     }
 
-    @ExceptionHandler(IllegalArgumentException.class)
-    public ProblemDetail invalidRequest(IllegalArgumentException error) {
-        return ProblemDetail.forStatusAndDetail(HttpStatus.BAD_REQUEST, error.getMessage());
-    }
-
-    @ExceptionHandler(ArithmeticException.class)
-    public ProblemDetail amountOutOfRange() {
-        return ProblemDetail.forStatusAndDetail(
-                HttpStatus.BAD_REQUEST, "Amount or balance exceeds the supported range");
-    }
-
-    @ExceptionHandler(NoSuchElementException.class)
-    public ProblemDetail unknownAccount(NoSuchElementException error) {
-        return ProblemDetail.forStatusAndDetail(HttpStatus.NOT_FOUND, error.getMessage());
-    }
-
-    @ExceptionHandler(BankService.InsufficientFundsException.class)
-    public ProblemDetail insufficientFunds(BankService.InsufficientFundsException error) {
-        return ProblemDetail.forStatusAndDetail(HttpStatus.CONFLICT, error.getMessage());
-    }
-
     // Requiring a JSON string avoids coercing a JSON number into a monetary amount.
     private static String decimalAmount(JsonNode amount) {
         if (amount == null || !amount.isTextual()) {
-            throw new IllegalArgumentException("Amount must be a decimal string");
+            throw BankException.amountMustBeText();
         }
         return amount.textValue();
     }

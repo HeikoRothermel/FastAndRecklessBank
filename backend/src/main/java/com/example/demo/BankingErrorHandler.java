@@ -13,11 +13,22 @@ import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.servlet.HandlerMapping;
 import org.springframework.web.servlet.mvc.method.annotation.ResponseEntityExceptionHandler;
 
-/** Correlates unexpected banking API failures with a sanitized server log. */
+/** Maps banking failures to HTTP responses and correlates unexpected errors with the server log. */
 @RestControllerAdvice(assignableTypes = {AccountController.class, MoneyMovementController.class})
-public class BankingErrorLogging extends ResponseEntityExceptionHandler {
+public class BankingErrorHandler extends ResponseEntityExceptionHandler {
 
-    private static final Logger LOG = LoggerFactory.getLogger(BankingErrorLogging.class);
+    private static final Logger LOG = LoggerFactory.getLogger(BankingErrorHandler.class);
+
+    @ExceptionHandler(BankException.class)
+    public ProblemDetail bankingFailure(BankException error) {
+        HttpStatus status =
+                switch (error.kind()) {
+                    case INVALID_INPUT -> HttpStatus.BAD_REQUEST;
+                    case ACCOUNT_NOT_FOUND -> HttpStatus.NOT_FOUND;
+                    case CONFLICT -> HttpStatus.CONFLICT;
+                };
+        return ProblemDetail.forStatusAndDetail(status, error.getMessage());
+    }
 
     @ExceptionHandler(Exception.class)
     public ResponseEntity<ProblemDetail> unexpectedFailure(

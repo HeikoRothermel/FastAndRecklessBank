@@ -9,7 +9,6 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
-import org.springframework.web.server.ResponseStatusException;
 
 /** Exposes account creation and balance queries over HTTP. */
 @RestController
@@ -28,7 +27,7 @@ public class AccountController {
         // Preserve the default name for clients that omit the request body entirely.
         String name = request == null ? "Konto" : request.name();
         if (name == null || name.isBlank()) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Account name is required");
+            throw BankException.invalidAccountName();
         }
         return bankService.createAccount(name.strip());
     }
@@ -40,9 +39,7 @@ public class AccountController {
 
     @GetMapping("/api/accounts/{id}")
     public BankService.Account getAccount(@PathVariable UUID id) {
-        return bankService
-                .findAccount(id)
-                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
+        return bankService.findAccount(id).orElseThrow(BankException::accountNotFound);
     }
 
     public record CreateAccountRequest(String name) {}

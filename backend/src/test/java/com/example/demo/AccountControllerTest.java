@@ -25,7 +25,9 @@ import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 class AccountControllerTest {
 
     private final MockMvc mockMvc =
-            MockMvcBuilders.standaloneSetup(new AccountController(new BankService())).build();
+            MockMvcBuilders.standaloneSetup(new AccountController(new BankService()))
+                    .setControllerAdvice(new BankingErrorHandler())
+                    .build();
 
     @Test
     void listsNoAccountsWhenEmpty() throws Exception {
@@ -62,7 +64,8 @@ class AccountControllerTest {
     @Test
     void returnsNotFoundForAnUnknownAccount() throws Exception {
         mockMvc.perform(get("/api/accounts/{id}", UUID.randomUUID()))
-                .andExpect(status().isNotFound());
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.detail").value("Account not found"));
     }
 
     @Test
@@ -87,7 +90,8 @@ class AccountControllerTest {
                         post("/api/accounts")
                                 .contentType(MediaType.APPLICATION_JSON)
                                 .content("{\"name\":\"   \"}"))
-                .andExpect(status().isBadRequest());
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.detail").value("Account name is required"));
     }
 
     @Test
