@@ -1,6 +1,8 @@
 package com.example.demo;
 
 import java.math.BigDecimal;
+import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.locks.ReentrantReadWriteLock;
@@ -24,6 +26,25 @@ public class BankService {
             return snapshot;
         } finally {
             accountsLock.readLock().unlock();
+        }
+    }
+
+    public List<Account> listAccounts() {
+        accountsLock.writeLock().lock();
+        try {
+            return accounts.values().stream().map(AccountState::snapshot).toList();
+        } finally {
+            accountsLock.writeLock().unlock();
+        }
+    }
+
+    public Optional<Account> findAccount(UUID id) {
+        AccountState account = accounts.get(id);
+        if (account == null) {
+            return Optional.empty();
+        }
+        synchronized (account) {
+            return Optional.of(account.snapshot());
         }
     }
 
