@@ -11,6 +11,8 @@ export default function App() {
   const [selection, setSelection] = useState(null);
   const [selectedAccount, setSelectedAccount] = useState(null);
   const [detailError, setDetailError] = useState("");
+  const [depositError, setDepositError] = useState("");
+  const [isDepositing, setIsDepositing] = useState(false);
 
   async function createAccount(event) {
     event.preventDefault();
@@ -49,6 +51,49 @@ export default function App() {
     }
   }
 
+  async function deposit(event) {
+    event.preventDefault();
+    const form = event.currentTarget;
+    const amount = new FormData(form).get("amount").trim().replace(",", ".");
+    setDepositError("");
+    setIsDepositing(true);
+
+    try {
+      const response = await fetch(
+        `/api/accounts/${selectedAccount.id}/deposits`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ amount }),
+        },
+      );
+      if (response.status === 400) {
+        setDepositError(
+          "Der Betrag muss positiv, centgenau und im zulässigen Bereich sein.",
+        );
+        return;
+      }
+      if (!response.ok) {
+        throw new Error(`Request failed with status ${response.status}`);
+      }
+
+      const updatedAccount = await response.json();
+      setSelectedAccount(updatedAccount);
+      setAccounts((current) =>
+        current.map((account) =>
+          account.id === updatedAccount.id ? updatedAccount : account,
+        ),
+      );
+      form.reset();
+    } catch {
+      setDepositError(
+        "Einzahlung konnte nicht bestätigt werden. Prüfe den Saldo vor einem erneuten Versuch.",
+      );
+    } finally {
+      setIsDepositing(false);
+    }
+  }
+
   useEffect(() => {
     const controller = new AbortController();
 
@@ -63,12 +108,15 @@ export default function App() {
 
         const loadedAccounts = await response.json();
         if (!controller.signal.aborted) {
-          const loadedIds = new Set(loadedAccounts.map(({ id }) => id));
-          // Keep accounts created while the initial request was in flight.
-          setAccounts((current) => [
-            ...loadedAccounts,
-            ...current.filter(({ id }) => !loadedIds.has(id)),
-          ]);
+          setAccounts((current) => {
+            const accountsById = new Map(
+              loadedAccounts.map((account) => [account.id, account]),
+            );
+            for (const account of current) {
+              accountsById.set(account.id, account);
+            }
+            return [...accountsById.values()];
+          });
         }
       } catch {
         if (!controller.signal.aborted) {
@@ -163,10 +211,12 @@ export default function App() {
               <li key={id}>
                 <button
                   type="button"
+                  disabled={isDepositing}
                   aria-pressed={id === selection?.id}
                   onClick={() => {
                     setSelectedAccount(null);
                     setDetailError("");
+                    setDepositError("");
                     setSelection({ id });
                   }}
                 >
@@ -185,14 +235,34 @@ export default function App() {
               <p role="status">Kontodetails werden geladen…</p>
             )}
             {selectedAccount && (
-              <dl>
-                <dt>Kontoname</dt>
-                <dd>{selectedAccount.name}</dd>
-                <dt>Konto-ID</dt>
-                <dd>{selectedAccount.id}</dd>
-                <dt>Aktueller Saldo</dt>
-                <dd>{selectedAccount.balance.replace(".", ",")} €</dd>
-              </dl>
+              <>
+                <dl>
+                  <dt>Kontoname</dt>
+                  <dd>{selectedAccount.name}</dd>
+                  <dt>Konto-ID</dt>
+                  <dd>{selectedAccount.id}</dd>
+                  <dt>Aktueller Saldo</dt>
+                  <dd>{selectedAccount.balance.replace(".", ",")} €</dd>
+                </dl>
+                <form onSubmit={deposit}>
+                  <label htmlFor="deposit-amount">Einzahlungsbetrag (€)</label>{" "}
+                  <input
+                    id="deposit-amount"
+                    name="amount"
+                    inputMode="decimal"
+                    required
+                    disabled={isDepositing}
+                  />{" "}
+                  <button type="submit" disabled={isDepositing}>
+                    {isDepositing ? "Einzahlung läuft…" : "Einzahlen"}
+                  </button>
+                </form>
+                {depositError && (
+                  <p className="error" role="alert">
+                    {depositError}
+                  </p>
+                )}
+              </>
             )}
           </section>
         )}
